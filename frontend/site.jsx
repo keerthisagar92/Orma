@@ -370,6 +370,7 @@ function ShareBox({ deal, promises }) {
   const url = deal.share && `${location.origin}/p/${deal.share.token}`;
   return <details className="share"><summary>Share a page with this customer{deal.share && (deal.share.paused ? " (paused)" : " (on)")}</summary>
     <p>They see your name, your business, this deal’s title and price, and the promises marked “Shared” ({shared} now). They can reply, but nothing changes until you confirm it.</p>
+    {!deal.value_text && !shared && <p><strong>Nothing to agree to yet.</strong> Add a price or share a promise first, and your customer can say yes or no.</p>}
     {!saved.business ? <button type="button" className="outline" onClick={() => go("#business")}>Add your name and business first<ArrowRight/></button>
       : !deal.share ? <Act cl="primary" icon={<Send/>} run={change("on", "Saved. The link is ready.")}>Create the link</Act> : <>
         <label>Link<input readOnly value={url} onFocus={event => event.target.select()}/></label>
@@ -1017,6 +1018,7 @@ function SharedPage({ token }) {
   if (!page) return frame(error ? <h1>This page is not available</h1> : <p>Loading…</p>);
   if (page.paused) return frame(<><h1>This page is paused</h1><p>Please contact {page.owner} at {page.business} directly.</p></>);
   const said = page.messages.find(message => ["accept", "decline"].includes(message.kind));
+  const offer = Boolean(page.value_text || page.promises.length);
   const about = (promise, kind) => page.messages.find(message => message.promise_id === promise.id && message.kind === kind && !message.seen);
   return frame(<><small>{page.business}</small><h1>Hi, {page.customer}</h1><p>{page.owner} shared this with you.</p>
     <article><h2>{page.title ?? "What we agreed"}</h2>{page.value_text && <strong>{page.value_text}</strong>}
@@ -1026,9 +1028,9 @@ function SharedPage({ token }) {
           <button type="button" className="outline" disabled={busy} onClick={() => send({ kind: "done", promiseId: promise.id }, "Sent.")}>This is done<Check/></button>
           <details><summary>Ask for more time</summary><form onSubmit={event => { event.preventDefault(); send({ kind: "more_time", promiseId: promise.id, newDate: new FormData(event.currentTarget).get("date") }, "Sent."); }}>
             <label>New date<input type="date" name="date" required min={isoDay(Date.now())}/></label><button className="outline" disabled={busy}>Ask for this date</button></form></details></>)}</div>)}
-      {!page.promises.length && <p>Nothing is listed here yet.</p>}</article>
+      {!offer && <p>There is nothing to agree to yet. You can still send a message below.</p>}</article>
     {said && <p>You said {said.kind === "accept" ? "yes" : "no"}.{!said.seen && ` Waiting for ${page.owner} to confirm.`}</p>}
-    {(!said || !said.seen) && <div className="actions">{said?.kind !== "accept" && <button type="button" className="primary" disabled={busy} onClick={() => send({ kind: "accept" }, "Sent.")}>Yes, go ahead<Check/></button>}
+    {offer && (!said || !said.seen) && <div className="actions">{said?.kind !== "accept" && <button type="button" className="primary" disabled={busy} onClick={() => send({ kind: "accept" }, "Sent.")}>Yes, go ahead<Check/></button>}
       {said?.kind !== "decline" && <button type="button" className="outline" disabled={busy} onClick={() => send({ kind: "decline" }, "Sent.")}>No, thank you</button>}</div>}
     {page.messages.filter(message => message.kind === "message").map((message, index) => <article key={index}><p>You: {message.text}</p>{message.reply ? <p><strong>{page.owner}:</strong> {message.reply}</p> : <Hint>Waiting for a reply.</Hint>}</article>)}
     <form onSubmit={event => { event.preventDefault(); const form = event.currentTarget; send({ kind: "message", text: new FormData(form).get("text") }, "Sent.").then(ok => { if (ok) form.reset(); }); }}>

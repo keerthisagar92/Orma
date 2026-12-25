@@ -56,6 +56,8 @@ await suggest('When is this due?').click();assert.match(await last(),/This is du
 await suggest('Does anything else depend on this?').click();assert.match(await last(),/^Does anything else depend on this\?\s+(Yes|No)\./);
 await click('Minimize chat');
 async function tell(text){await page.locator('nav').getByText('Home').click();await page.getByLabel('Update or question').fill(text);await click('Review update')}
+await tell('Meera asked for a quote by Friday, please draft a reply.');await page.getByText('Meera Nair asked for this.').waitFor();
+assert.deepEqual([await page.getByLabel('Promise 1').inputValue(),await page.getByLabel('Due date').inputValue()],['Send a quote','2026-12-25']);await fits();
 await tell('Meera sent the first design');
 await page.getByRole('heading',{name:'Send first design'}).waitFor();
 assert.equal(await page.getByText('Promise 1').count(),0);await fits();
@@ -93,6 +95,9 @@ assert.match(await companies(),/Lotus Cafe\s+1 contact /);
 await people();await click('Add customer');await page.getByLabel('Name',{exact:true}).fill('Rohan');await click('Save');
 await page.getByText('Is this someone you’ve already saved?').waitFor();await fits();await click('No, add someone new');
 await page.getByText('Price pending · 0 open promises').waitFor();
+// Nothing to say yes to, so the shared page takes only messages.
+await page.getByText('Nothing to agree to yet.').waitFor();await click('Preview shared page');await page.getByText('There is nothing to agree to yet.').waitFor();
+assert.equal(await page.getByRole('button',{name:/accept|decline/}).count(),0);await page.getByRole('button',{name:'Send reply'}).waitFor();await click('Back');
 await tell('Add a new customer Priya');await click('Read what I typed as an update instead');await page.getByText('Promise 1').waitFor();
 // The company is kept from the update, and when the owner leaves the page without pressing Save.
 await tell('Divya from Hill View will send the logo tomorrow');

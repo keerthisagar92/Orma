@@ -50,4 +50,17 @@ for(const text of ['','Meera sent the first design','I will add a new customer R
 const drafted=draftPromise('Rohan from Lotus Cafe will send the logo on 2026-12-30','2026-12-25');
 assert.deepEqual([drafted.name,drafted.company,drafted.tasks[0][0]],['Rohan','Lotus Cafe','Send the logo']);
 assert.equal(draftPromise('Meera Nair will send the logo','2026-12-25').name,'Meera Nair');
+
+// Words meant for Orma are left out, so the date before them survives. A request for a quote becomes something to send.
+const {leaveOutRequests}=await import('./promise-draft.js');
+const read=text=>{const {name,asked,tasks:[[action,due,customer]]}=draftPromise(leaveOutRequests(text).text,'2026-12-26');return [name,action,due,customer,Boolean(asked)]};
+assert.deepEqual(read('Meera will send the measurements on Friday. Please draft a reply.'),['Meera','Send the measurements','2027-01-01',true,false]);
+assert.deepEqual(read('Meera asked for a quote by Friday, please draft a reply.'),['Meera','Send a quote','2027-01-01',false,true]);
+assert.deepEqual(read('I promised Meera a quote by Friday. Please draft a reply.'),['Meera','Send a quote','2027-01-01',false,false]);
+assert.deepEqual(read('Meera Nair wants the final quote tomorrow and please write a reply to her'),['Meera Nair','Send the final quote','2026-12-27',false,true]);
+assert.deepEqual(read('I promised Meera a discount'),['Meera','Give a discount','',false,false]);
+assert.deepEqual(leaveOutRequests('Please draft a reply.'),{text:'',left:true});
+for(const text of ['I will write a reply to Meera tomorrow','Meera will call and write a message to Arun','Meera asked for a quote by Friday.']) assert.deepEqual(leaveOutRequests(text),{text,left:false});
+for(const text of ['Meera asked for a quote by Friday','I promised Meera a quote by Friday.']) assert.equal(news(text),null,text);
+for(const text of ['Meera wants a matte finish','Meera needs more time']) assert.deepEqual(news(text),{customer:0,task:-1},text);
 console.log('Agreement checks passed');

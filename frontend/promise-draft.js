@@ -4,6 +4,21 @@ const personName = "[\\p{L}][\\p{L}'’-]*(?:\\s+[\\p{L}][\\p{L}'’-]*){0,2}";
 const recipientAtEnd = new RegExp(`\\s+to\\s+(${personName})$`, "iu");
 const customerPromise = new RegExp(`^(${personName}?)(?:\\s+from\\s+(${personName}))?\\s+(?:promised to|will|agreed to)\\s+(.+)$`, "iu");
 
+// “Meera asked for a quote” and “I promised Meera a quote” both leave the owner with something to send.
+// Only things that can be sent count after “wants”, so “Meera wants a matte finish” stays a note.
+const sendable = "(?:quote|quotation|estimate|invoice|bill|proposal|contract|catalogue|brochure|price list|samples?|designs?|drawings?|photos?|pictures|mockups?|menu|itinerary|report)";
+const customerAsked = new RegExp(`^(${personName}?)(?:\\s+from\\s+(${personName}))?\\s+(?:has\\s+)?(?:asked\\s+(?:me\\s+|us\\s+)?for|wants|needs|requested|is asking for)\\s+(.*\\b${sendable}\\b.*)$`, "iu");
+const ownerPromised = new RegExp(`^i(?:\\s+have)?\\s+promised\\s+(${personName}?)\\s+((?:a|an|the|some|her|his|their)\\s+.+)$`, "iu");
+const isSendable = new RegExp(`\\b${sendable}\\b`, "i");
+
+// Takes out words meant for Orma, such as “please draft a reply”, so they never become part of a promise or hide its date.
+export function leaveOutRequests(note) {
+  const ask = "(?:please|pls|kindly|can you|could you)\\s+";
+  const request = `(?:draft|write|compose|prepare)\\s+(?:me\\s+)?(?:(?:a|an|the|my)\\s+)?(?:quick\\s+|short\\s+)?(?:reply|response|message|email|follow[- ]?up)(?:\\s+(?:to|for)\\s+(?:her|him|them|me|${personName}))?(?:\\s+(?:please|pls))?`;
+  const text = note.replace(new RegExp(`(?:(?:^|[.,;!?\\n])\\s*(?:(?:and|then|also)\\s+)?(?:${ask})?|\\s+(?:and|then)\\s+${ask})${request}\\s*(?=[.,;!?\\n]|$)`, "giu"), "");
+  return text === note ? { text: note, left: false } : { text: text.replace(/^[\s.,;!?]+|[\s,;]+$/g, ""), left: true };
+}
+
 export function localDate(day) {
   const pad = value => String(value).padStart(2, "0");
   return `${day.getFullYear()}-${pad(day.getMonth() + 1)}-${pad(day.getDate())}`;
@@ -40,6 +55,8 @@ const wordsOf = text => text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
 // saved promise it finishes, each -1 when not clear. The owner confirms before anything changes.
 // shortcut: simple English rules, and a message with both news and a promise is read as a promise; the live app's AI reads both.
 export function readNews(note, customers) {
+  const sentence = note.trim().replace(/[.!?]+$/, "");
+  if (customerAsked.test(sentence) || ownerPromised.test(sentence)) return null;
   if (!customers.length || /\b(?:will|shall|promised to|agreed to|going to)\b|['’]ll\b/i.test(note)) return null;
   const words = wordsOf(note);
   const named = customers.flatMap((customer, index) => words.includes(wordsOf(customer.name)[0]) ? [index] : []);
@@ -59,6 +76,12 @@ export function draftPromise(note, referenceDate) {
   const sentence = note.trim().replace(/[.!?]+$/, "");
   const due = sentence.match(dateAtEnd);
   const statement = sentence.slice(0, due?.index ?? sentence.length);
+  const [wanted, given] = [statement.match(customerAsked), statement.match(ownerPromised)];
+  if (wanted || given) {
+    const thing = (wanted?.[3] ?? given[2]).replace(/^(?:her|his|their)\s+/i, "the ");
+    return { name: capitalized((wanted ?? given)[1]), company: capitalized(wanted?.[2] ?? ""), job: "", price: "", ...(wanted && { asked: true }),
+      tasks: [[(isSendable.test(thing) ? "Send " : "Give ") + thing, resolveDate(due?.[1], referenceDate), false, false]], log: [] };
+  }
   const owner = statement.match(/^i\s+(?:promised to|will|agreed to)\s+(.+)$/i);
   const customer = !owner && statement.match(customerPromise);
   const recipient = owner?.[1].match(recipientAtEnd);

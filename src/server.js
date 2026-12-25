@@ -19,7 +19,7 @@ const readerModel = 'gpt-6-luna';
 const sources = ['whatsapp', 'email', 'call', 'in_person'];
 const required = ['OPEN_APIKEY', 'DATABASE_URL', 'ORMA_URL', 'GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET', 'ORMA_CONTACT_EMAIL', 'ORMA_INVITE_CODE'];
 const speakerRules = {
-  customer: 'The customer wrote this message, so “I” means the customer and “you” means the owner.',
+  customer: 'The customer wrote this message, so “I” means the customer and “you” means the owner. One exception, because owners also paste their own notes: if it talks about the customer from outside, by name or as he, she or they, such as “Meera asked for a quote by Friday”, the owner wrote it. Then “I” means the owner, what Meera asked for is her request, and person is “Meera” on every item about her.',
   owner: 'The owner wrote this update, so “I” means the owner, except inside words quoted from the customer. What the owner says they want, need, have, plan, or are going to do, or should do, is the owner’s firm promise, in any language: “I want to give a quote by Wednesday” means the owner will give a quote. This comes before the rule about wishes. Wanting someone else to act, or wanting a result, is still only a wish: “I want the customer to pay” and “I want more orders” are not items.',
   both: 'This is a chat between the owner and the customer. Work out who wrote each line. If you cannot tell who made a promise, return unclear.',
 };
@@ -793,6 +793,7 @@ const server = createServer(async (request, response) => {
         const result = await planner.sendFromShare(body.token, { kind, promiseId, text, newDate });
         if (result === 'paused') throw new HttpError(409, 'This page is paused. Please contact the business directly.');
         if (result === 'full') throw new HttpError(429, 'Too many replies today. Please contact the business directly.');
+        if (result === 'empty') throw new HttpError(409, 'There is nothing to agree to yet. Send a message instead.');
         if (result === 'gone') throw new HttpError(404, 'This is no longer shared. Reload the page.');
         if (kind === 'report') console.error('A shared page was reported and paused');
       }

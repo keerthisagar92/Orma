@@ -1047,7 +1047,7 @@ export async function createPlanner(databaseUrl, openai, { perPerson, perDay, sp
          WHERE share_id = $1 AND kind <> 'report' ORDER BY created_at DESC LIMIT 20`, [id])).rows;
       return { page: { ...page, promises, messages }, id };
     },
-    // Returns 'gone', 'paused', 'full' or 'ok'. A report also pauses the page.
+    // Returns 'gone', 'paused', 'full', 'empty' or 'ok'. A report also pauses the page.
     async sendFromShare(token, { kind, promiseId, text, newDate }) {
       return inTransaction(async client => {
         const share = (await client.query('SELECT id, deal_id, paused FROM orma_shares WHERE token = $1 FOR UPDATE', [token])).rows[0];
@@ -1058,6 +1058,9 @@ export async function createPlanner(databaseUrl, openai, { perPerson, perDay, sp
         if (n >= 20 && kind !== 'report') return 'full';
         if (promiseId && !(await client.query(
           "SELECT 1 FROM orma_promises WHERE id = $1 AND deal_id = $2 AND is_shared AND owed_by = 'customer' AND status IN ('open', 'due')", [promiseId, share.deal_id])).rowCount) return 'gone';
+        // A yes or no needs something to answer: a price, or a promise the owner shared.
+        if (['accept', 'decline'].includes(kind) && !(await client.query(
+          "SELECT 1 FROM orma_deals d WHERE d.id = $1 AND (d.value_text IS NOT NULL OR EXISTS (SELECT 1 FROM orma_promises p WHERE p.deal_id = d.id AND p.is_shared AND p.status <> 'closed'))", [share.deal_id])).rowCount) return 'empty';
         // The latest answer to the same thing replaces one the owner has not seen yet.
         await client.query(
           `DELETE FROM orma_share_messages WHERE share_id = $1 AND handled_at IS NULL AND (

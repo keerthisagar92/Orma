@@ -3,7 +3,7 @@ import {AddForm, Directory} from "./companies.jsx";
 import {similarCustomers} from "../src/deals.js";
 import { findMemoryRule, learnFromReply, memoryIntent } from "./memory.mjs";
 import { answerAbout } from "./assistant.js";
-import { draftPromise, localDate, readAddRequest, readNews } from "./promise-draft.js";
+import { draftPromise, leaveOutRequests, localDate, readAddRequest, readNews } from "./promise-draft.js";
 import React, { useEffect, useState as state } from "react";
 import { AnimatePresence, motion, MotionConfig, useReducedMotion } from "motion/react";
 import { Minus, House, BookOpen, Users, Brain, ArrowRight, ArrowLeft, Mic, Plus, Check, ChevronRight, Lock, Send, Eye, EyeOff, Trash2, Clock, Leaf, RotateCcw, PenLine, CalendarDays, MessageCircle } from "lucide-react";
@@ -127,6 +127,8 @@ const pageLabel=name=>name==="Memory"?"Settings":name;
 const nav = { Home: House, Deals: BookOpen, Customers: Users, Memory: Brain };
 import {industries,workspace} from "./industries.mjs";
 const money = (n) => n ? "₹" + Number(n).toLocaleString("en-IN") : "Price pending";
+// A customer can say yes or no only to a price or a shared promise.
+const hasOffer = x => Boolean(x.price) || x.tasks.some(t => t[3]);
 const date = (d) => (/* @__PURE__ */ new Date(d + "T12:00")).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
 const overviewEntrance = {
   hidden: {},
@@ -642,10 +644,14 @@ export function App() {
     return known.length===1 ? {...next,name:known[0].name,company:known[0].company||next.company,job:known[0].job,price:known[0].price} : next;
   }
   function review(value,asUpdate=false){
+    const {text,left}=value===example ? {text:value} : leaveOutRequests(value);
+    if(left && !text) return S("The demo can’t draft a reply from here. Open a customer who asked something to write one.");
+    value=text;
     if(!asUpdate && openAdd(value)) return;
     const news=value===example ? null : readNews(value,items);
     D(news ? {news,text:value.trim()} : value===example ? {...demo.records[0],question:"",note:"",log:[]} : drafted(value));
     go("Confirm");
+    if(left) S("The demo can’t draft a reply from an update, so that part is left out.");
   }
   function saveNews(customer,task=-1){
     const line=date(today)+" · "+(task<0 ? draft.text : items[customer].tasks[task][0]+" · Kept");
@@ -677,7 +683,7 @@ export function App() {
       }
       return [...t.slice(0,4),null,old?.[5]||(draft.tasks.some(u=>u[0]===t[5])?t[5]:null)];
     });
-    const confirmed={...previous,...draft,company:draft.company?.trim()||previous?.company||"",tasks:[...(previous?.tasks||[]).filter(t=>!replacements.some(u=>u[0]===t[0])),...replacements],
+    const confirmed={...previous,...draft,asked:undefined,company:draft.company?.trim()||previous?.company||"",tasks:[...(previous?.tasks||[]).filter(t=>!replacements.some(u=>u[0]===t[0])),...replacements],
       log:[...changes,date(today)+" · Confirmed from update “"+note.trim()+"”",...(previous?.log||[])]};
     if(previous){
       I(items.map((x,j)=>j===i?{...confirmed,note:x.note,question:x.question}:x));
@@ -807,7 +813,7 @@ export function App() {
         {who && btn("Save as a note",()=>saveNews(customer),null,promise?"outline":"primary")}
         {btn("It’s a new promise",()=>D(drafted(draft.text)),null,"plain")}</div></>;
   }
-  else if (page === "Confirm") body = <>{title("Review update", "Check the details")}{form(save, <>{["name", "company", "job", "price"].map((k, i) => <div key={k}>{field(["Customer", "Company (optional)", "Project (optional)", "Amount in INR (optional)"][i], draft[k] ?? "", (v) => D({ ...draft, [k]: v }), i === 3 ? "number" : "text", i === 0)}</div>)}{draft.tasks.map((t, i) => <motion.article key={i} initial={reduceMotion ? false : { opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.24, ease: "easeOut" }}>{field("Promise " + (i + 1), t[0], (v) => update(i, 0, v))}{field("Due date", t[1], (v) => update(i, 1, v), "date")}<div className="actions">{btn(t[2] ? "Customer: " + (draft.name || "Unspecified") : "Owner: " + owner, () => update(i, 2, !t[2]), <Users />, "outline")}{btn(t[3] ? "Shared" : "Private", () => update(i, 3, !t[3]), t[3] ? <Eye /> : <Lock />, "outline")}{draft.tasks.length > 1 && btn("Remove", () => D({ ...draft, tasks: draft.tasks.filter((_, j) => i !== j) }), <Trash2 />, "plain")}</div></motion.article>)}{btn("Add promise", () => D({ ...draft, tasks: [...draft.tasks, ["", "", false, false]] }), <Plus />, "plain")}</>, mode ? "Confirm and save" : "Sign in to save")}{btn("Edit original update", () => go("Capture"), <PenLine />, "plain")}</>;
+  else if (page === "Confirm") body = <>{title("Review update", "Check the details")}{draft.asked && <p>{draft.name} asked for this. Save it if you have agreed to do it.</p>}{form(save, <>{["name", "company", "job", "price"].map((k, i) => <div key={k}>{field(["Customer", "Company (optional)", "Project (optional)", "Amount in INR (optional)"][i], draft[k] ?? "", (v) => D({ ...draft, [k]: v }), i === 3 ? "number" : "text", i === 0)}</div>)}{draft.tasks.map((t, i) => <motion.article key={i} initial={reduceMotion ? false : { opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.24, ease: "easeOut" }}>{field("Promise " + (i + 1), t[0], (v) => update(i, 0, v))}{field("Due date", t[1], (v) => update(i, 1, v), "date")}<div className="actions">{btn(t[2] ? "Customer: " + (draft.name || "Unspecified") : "Owner: " + owner, () => update(i, 2, !t[2]), <Users />, "outline")}{btn(t[3] ? "Shared" : "Private", () => update(i, 3, !t[3]), t[3] ? <Eye /> : <Lock />, "outline")}{draft.tasks.length > 1 && btn("Remove", () => D({ ...draft, tasks: draft.tasks.filter((_, j) => i !== j) }), <Trash2 />, "plain")}</div></motion.article>)}{btn("Add promise", () => D({ ...draft, tasks: [...draft.tasks, ["", "", false, false]] }), <Plus />, "plain")}</>, mode ? "Confirm and save" : "Sign in to save")}{btn("Edit original update", () => go("Capture"), <PenLine />, "plain")}</>;
   else if (["Home", "Customers", "Deals"].includes(page)) {
     const home = page === "Home", fresh = home && !items.length;
     const priorityRows=priorities(items,today);
@@ -902,6 +908,7 @@ export function App() {
     <article>
       <h2>{c.job || "Shared promises"}</h2>
       <strong>{money(c.price)}</strong>
+      {!hasOffer(c) && <p>There is nothing to agree to yet. You can still send a message below.</p>}
       {c.tasks.filter(task => task[3]).map((task, index) =>
         <div key={index}><p>{task[2] ? "You" : owner} &middot; {task[0]}<br />{task[4] || date(task[1])}</p>
         {task[2] && !task[4] && !c.paused && <div className="actions">
@@ -912,7 +919,7 @@ export function App() {
     </article>
     {c.decision && <p role="status">You {c.decision} the proposal.</p>}
     {c.reply && <p>{owner} replied &middot; {c.reply}</p>}
-    {!c.paused && !c.decision && <div className="actions">
+    {hasOffer(c) && !c.paused && !c.decision && <div className="actions">
       {btn("Yes, accept", () => recordDecision("accepted"), <Check />)}
       {btn("No, decline", () => recordDecision("declined"), null, "outline")}
     </div>}
@@ -931,7 +938,7 @@ export function App() {
     <p className="hint">Details supplied by {owner}. Orma is an AI assistant. Never share passwords, codes or payment information here.</p>
     {btn("Report this page", () => S("Demo only. No report was sent."), null, "plain")}
   </>;
-  else if (page === "Customer") body = <><header className="customer-heading"><b className="avatar">{c.name.split(" ").map(part => part[0]).join("").slice(0, 2)}</b><div>{title(c.job || "Customer", c.name)}</div>{btn("New update",capture,<Plus/>)}</header><p>{money(c.price)} · {c.tasks.filter((t) => !t[4]).length} open promises</p>{c.decision && <p>Proposal {c.decision}</p>}<div className="actions">{btn("Preview shared page", () => go("Shared"), <Eye />)}{btn("Simulate WhatsApp send", () => {
+  else if (page === "Customer") body = <><header className="customer-heading"><b className="avatar">{c.name.split(" ").map(part => part[0]).join("").slice(0, 2)}</b><div>{title(c.job || "Customer", c.name)}</div>{btn("New update",capture,<Plus/>)}</header><p>{money(c.price)} · {c.tasks.filter((t) => !t[4]).length} open promises</p>{c.decision && <p>Proposal {c.decision}</p>}{!hasOffer(c) && <p><strong>Nothing to agree to yet.</strong> Add a price or share a promise before you share the page.</p>}<div className="actions">{btn("Preview shared page", () => go("Shared"), <Eye />)}{btn("Simulate WhatsApp send", () => {
     event("Share simulated");
     S("Demo only. No message sent.");
   }, <Send />, "outline")}{btn("New deal", () => add({customer:{...c,id}}), <Plus />, "outline")}</div><div className="customer-tabs" role="group" aria-label="Customer views">

@@ -14,7 +14,9 @@ export const linkRules = [
 ];
 
 export const requestRules = [
-  'requests: things the customer asks the owner to do that the owner has not agreed to in this message, such as “Can you send the revised quote?”, “Please call my partner” or “Fix the drawer too”. A request is a task the owner can carry out and finish. text is the task as the owner would do it, such as “Send the revised quote”, following the same rules as a promise’s text, date and price fields. If the owner already agreed to it, it is a promise instead.',
+  'requests: things the customer asks the owner to do that the owner has not agreed to in this message, such as “Can you send the revised quote?”, “Please call my partner” or “Fix the drawer too”, also when the owner reports it: “Meera asked for a quote by Friday” is the request “Send a quote”, due Friday. A request is a task the owner can carry out and finish. text is the task as the owner would do it, such as “Send the revised quote”, following the same rules as a promise’s text, date and price fields. If the owner already agreed to it, it is a promise instead.',
+  'Asking for something to be prepared and sent, such as a quote, estimate, invoice, sample or design, is a request, with its date. Asking only “How much is it?” is not.',
+  'Words that tell Orma, the app, to write something, such as “please draft a reply” at the end of the owner’s note, are not an item of any kind. Leave them out.',
   'Asking for information, a price, a discount, a date, or whether something is possible is not a request; it belongs in customer_asked. Never return the same words in both.',
 ];
 
