@@ -1,4 +1,4 @@
-﻿const {chromium}=require('playwright'),fs=require('fs'),assert=require('node:assert/strict');
+const {chromium}=require('playwright'),fs=require('fs'),assert=require('node:assert/strict');
 (async()=>{
 const browser=await chromium.launch();
 try{
@@ -16,7 +16,16 @@ await page.waitForFunction(()=>Number(document.querySelector('#how-it-works').st
 await page.evaluate(()=>window.scrollBy(0,-innerHeight/2));
 await page.waitForFunction(()=>Number(document.querySelector('#how-it-works').style.getPropertyValue('--cover'))<.05);
 await page.evaluate(()=>window.scrollBy(0,innerHeight));
-await click('Move to Monday');await click('Mark received');await fits();
+for(const name of ['Move to Monday','Mark received']){
+  const button=page.getByRole('button',{name,exact:true});
+  await button.waitFor();
+  await page.waitForTimeout(350);
+  const box=await button.boundingBox();
+  await page.mouse.click(box.x+box.width/2,box.y+box.height/2);
+}
+await page.getByText("Try again",{exact:true}).waitFor();
+await fits();
+await page.evaluate(()=>scrollTo(0,document.body.scrollHeight));
 await click('Get started');await click('Privacy Policy');await click('Terms');
 await page.getByRole('button',{name:/Continue with Google/}).click();
 await page.reload();await click('Sign in');await page.getByText('Last used').waitFor();await fits();
@@ -26,17 +35,18 @@ await page.route('**/*',async route=>{
 const path=new URL(route.request().url()).pathname;
 if(path==='/api/me') return route.fulfill({status:signed?200:401,json:signed?{email:'test@example.com',contact:'contact@example.com',agreed:false}:{}});
 const name=path==='/'?'/index.html':path;
-if(!['/index.html','/style.css','/app.js','/ui.js','/mask.js'].includes(name))return route.abort();
+if(!['/index.html','/style.css','/app.js','/inter.woff2'].includes(name))return route.abort();
 return route.fulfill({path:'../public'+name});
 });
 async function open(){await page.goto('http://localhost:9898/?invite=sample')}
-await open();await click('Privacy Policy');await page.locator('#tester-privacy ul').waitFor();
-assert.match(await page.locator('#sign-in').getAttribute('href'),/invite=sample/);
-await click('Terms');await fits();
-signed=true;await open();await page.locator('#agree-box').waitFor();assert.ok(await page.locator('#agree').isDisabled());
-signed=false;await open();await page.locator('#last-google').waitFor();
+await open();await click('Sign in');
+assert.match(await page.getByRole('link',{name:/Continue with Google/}).getAttribute('href'),/invite=sample/);
+await page.getByText(/^Privacy Policy:/).click();await page.locator('.notice').waitFor();
+await page.getByText('Terms',{exact:true}).click();await fits();
+signed=true;await open();await page.getByRole('checkbox').waitFor();assert.ok(await page.getByRole('button',{name:'Agree and continue'}).isDisabled());
+signed=false;await open();await click('Sign in');await page.getByText('Last used').waitFor();
 assert.deepEqual(errors,[]);
-console.log('Railway preview passed');
+console.log('Live page passed');
 }finally{await browser.close()}
 })();
 

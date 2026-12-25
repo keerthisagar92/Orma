@@ -15,13 +15,60 @@ This is a student project in testing. Please use made-up messages only.
 - Learns from the owner's corrections: the same change made twice, in any of the six languages, is used next time.
 - Suggests names in English letters, and keeps promises and details in the language they were said in.
 - Answers questions, typed or spoken, using only what the owner saved. It replies to greetings, but not to general questions.
+- Links promises. “Call about the design” can wait for “Customer sends the measurements”, and Orma shows what is on hold and why.
+- Lets the owner pause drafts for one customer. Reminders still appear.
+- Keeps a business profile and saved answers, and finds the answer that fits a customer's question. The owner checks it before sending.
+- Shares a page with a customer, if the owner turns it on. The customer sees only the promises marked as shared, and can say yes or no, ask for more time, report something done, or write back. Nothing changes until the owner confirms it.
+
+## How it works
+
+1. **Tell.** The owner pastes a message, types what was agreed, or records a voice note. Phone numbers and emails in the text are hidden first.
+2. **Read.** The Reader (an AI model) returns names, promises, dates, amounts, details and deal news in a fixed format. Each item must come with an exact quote. Code then checks that the quote, name, date and amount are really in the message, and drops or blanks what is not.
+3. **Check.** The owner sees every item in a form, fixes it or leaves it out, and saves. Only this step writes to the records.
+4. **Remember.** Orma updates the customer and deal. Fixed rules in code, not AI, work out each deal's status and what is on hold.
+5. **Act at the right time.** A saved date puts a job in a queue. When it is due, the Planner picks one next step from a short allowed list: follow up, suggest a new date, wait one day, or ask the owner. It uses the promise, the customer's saved preferences and how they kept earlier promises, and may draft a message.
+6. **Send.** The owner opens the draft in WhatsApp and sends it. Orma checks again after two days, and stops drafting after two unanswered messages.
+7. **Learn.** The same correction made twice becomes a lesson. The Reader uses it next time and says so. The owner can clear all lessons.
+
+The AI reads, suggests and drafts. It cannot save, close a deal or send anything.
+
+## Tech stack
+
+| Part | What it uses | Why |
+|---|---|---|
+| Page | React 19 and Motion, built into plain files with esbuild | One build makes both the live site and the demo |
+| Server | Node.js 22, using its built-in web server | Two dependencies: `pg` and `pg-boss` |
+| Database | Postgres on Supabase, with row-level security | The database itself limits each owner to their own rows |
+| Reminders | `pg-boss`, a job queue inside Postgres | A promise and its reminder are saved together, or not at all |
+| Reading, planning and answers | OpenAI `gpt-6-luna` through the Responses API, with a fixed JSON format and `store: false` | Code can check every field |
+| Voice | Sarvam AI `saaras:v4` | Speech in Indian languages |
+| Sign-in | Google sign-in with PKCE, and an invite link | No passwords to keep |
+| Usage counts | PostHog | Counts actions, never message text |
+| Hosting | Railway | Runs the server and its reminders all the time |
+
+## How it differs from an AI-native or agentic CRM
+
+These names have no fixed meaning. Vendors usually call a CRM *AI-native* when it [fills itself in from connected email, calendars, calls and meetings](https://ahoy.ai/ai-native-crm/), and *agentic* when AI agents also do the next step, such as [drafting follow-ups, booking meetings or moving deals](https://automatenexuscrm.com/blog/best-ai-native-crm), often with approval rules.
+
+| | Usual AI-native or agentic CRM | Orma |
+|---|---|---|
+| Made for | Sales teams | Owners of small businesses in India who sell through chats and calls |
+| Main record | Contacts, companies and pipeline stages | The promise: who owes what to whom, and by when |
+| How data gets in | Connects to an inbox, calendar or meeting recorder | The owner pastes, types or speaks. Nothing is connected |
+| What it chases | The seller's next step | Both sides' promises, and which one is holding up the other |
+| Deal stage | Moved by a person or an AI agent | Worked out from the promises by fixed rules, with the reason shown |
+| What AI may do alone | Ranges from suggesting to acting, by product and settings | Read, suggest and draft. The owner confirms every saved item and sends every message |
+
+The cost of this choice is effort: Orma knows only what the owner tells it, so it will miss anything they do not add. A connected CRM catches more by itself.
+
+Several products overlap with parts of Orma. Many CRMs ask for approval before a change, some CRMs in India log WhatsApp chats and calls, and others turn promises from messages or meetings into tasks. Orma's bet is on the mix: small, multilingual and built around promises. This comparison comes from public vendor pages read in December 2026, not from trying each product.
 
 ## Folders
 
 - `src/` – the server: `server.js` (pages, routes and AI reading), `planner.js` (database, reminders and next steps), `deals.js` (deal statuses and customer matching), `auth.js` (Google sign-in), `lessons.js` (learning from corrections).
-- `public/` – the page people see. `app.js` draws each page from the parts in `ui.js`. `mask.js` hides phone numbers and emails, and the server uses it too.
+- `frontend/` – the source of the page. `site.jsx` is the live site, and `app.jsx` holds the shared parts and the demo. `frontend/index.html` is the demo on its own, with made-up data.
+- `public/` – the built page the server sends. Do not edit `app.js`, `style.css` or `index.html` here. `mask.js` hides phone numbers and emails, and the server uses it too.
 - `test/` – automatic tests.
-- `frontend/` – a separate clickable demo with made-up data. It is not connected to the live app. Open `frontend/index.html` to try it.
 
 ## Run it
 
@@ -32,6 +79,8 @@ You need Node.js 22.22 or later and a Postgres database. Orma creates its own ta
 3. `npm start`, then open `ORMA_URL`.
 
 `npm test` runs the tests and needs no settings.
+
+After changing anything in `frontend/`, run `npm install` and `npm run build` in that folder. This rebuilds `public/` and the demo.
 
 ## Settings
 

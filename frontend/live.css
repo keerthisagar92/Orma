@@ -1,0 +1,37 @@
+/* Only what the live site needs on top of the demo's styles. */
+[hidden] { display: none !important; }
+a.primary, a.outline, a.plain { display: inline-flex; align-items: center; justify-content: center; gap: 10px; min-height: 46px; padding: 13px 19px; border-radius: 11px; font-size: 14px; font-weight: 600; text-decoration: none; color: inherit; }
+a.primary { background: var(--green); color: #fff; }
+a.outline { border: 1px solid #b4c3b7; }
+a.plain { text-decoration: underline; padding-inline: 9px; }
+.narrow a.primary { width: 100%; }
+a svg { width: 18px; height: 18px; }
+button:disabled { opacity: .55; cursor: not-allowed; }
+.danger { color: #8d2f22; border: 1px solid #dcb3ab; }
+.error { color: #8d2f22; font-weight: 600; }
+.act { display: inline-flex; flex-direction: column; gap: 6px; max-width: 100%; }
+.check { display: flex; align-items: flex-start; gap: 10px; margin: 14px 0; }
+.check input, .who input { width: 20px; height: 20px; flex: none; margin: 2px 0 0; padding: 0; accent-color: var(--green); }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 0 14px; }
+.who { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; margin-bottom: 17px; font-size: 14px; font-weight: 600; }
+.who label { display: flex; align-items: center; gap: 8px; min-height: 44px; }
+fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
+.workspace select { display: block; width: 100%; font: inherit; font-weight: 400; background: #fff; color: inherit; border: 1px solid #bac8bc; border-radius: 10px; padding: 12px; margin: 7px 0 17px; }
+.workspace details { margin: 12px 0; }
+summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; font-size: 14px; font-weight: 600; text-decoration: underline; }
+.deal { margin: 22px 0; padding: 18px; border: 1px solid var(--line); border-radius: 18px; }
+.draft { margin: 14px 0; padding: 12px 14px; border-left: 3px solid var(--green); background: #fff; }
+.draft p { white-space: pre-wrap; margin: 6px 0 0; }
+.notice { padding-left: 20px; color: #51645c; font-size: 14px; }
+.notice li + li { margin-top: 10px; }
+.results { scroll-margin-top: 20px; }
+h1:focus { outline: none; }
+@media (max-width: 480px) { .pair { grid-template-columns: 1fr; } }
+.workspace .error { color: #8d2f22; }
+aside button { white-space: nowrap; }
+@media (max-width: 480px) { aside .brand { font-size: 24px; gap: 6px; overflow-wrap: normal; } }
+.hold { padding: 9px 12px; border-radius: 10px; background: #e5edf4; color: #31556b !important; }
+.page-message { border: 2px solid #cb8534; }
+.shared-promise { border-top: 1px solid var(--line); padding: 12px 0; }
+.shared-promise .outline { margin-bottom: 8px; }
+.shared article strong { overflow-wrap: anywhere; }

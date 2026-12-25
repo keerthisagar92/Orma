@@ -20,13 +20,16 @@ export function matchCustomers(customers, { name, company }) {
 export const isOpen = promise => ['open', 'due'].includes(promise.status);
 
 // promises and steps belong to this deal. details belong to its customer.
-export function dealStatus(deal, { promises, steps, details, now = new Date() }) {
+export function dealStatus(deal, { promises, steps, details, messages = [], now = new Date() }) {
   if (deal.outcome === 'won') return { status: 'closed', why: 'You confirmed that everything is finished.' };
   if (deal.outcome === 'lost') return { status: 'closed', why: 'You confirmed that they said no.' };
 
+  if (messages.length) return { status: 'needs_you', why: 'They sent something from the page you shared.' };
   const open = promises.filter(isOpen);
   let checking = null;
   for (const promise of open.filter(item => item.status === 'due' || (item.due_at && new Date(item.due_at) <= now))) {
+    // On hold until another promise is kept. That one is checked on its own.
+    if (['open', 'due'].includes(promise.after_status)) continue;
     const step = steps.find(item => item.promise_id === promise.id);
     if (promise.owed_by === 'owner') return { status: 'needs_you', why: `Your promise is due: “${promise.promise_text}”.` };
     if (!step || step.sent_at || step.action === 'wait') {

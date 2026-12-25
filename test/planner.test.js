@@ -63,3 +63,9 @@ test('adds the customer’s name after the AI writes, and never sends it', async
   assert.equal(step.message, 'Hi Priya, any news on the colours?');
   assert.doesNotMatch(sent, /Priya|Sunrise/);
 });
+
+test('a paused customer still gets the reminder, but no draft and no AI', async () => {
+  const step = await decideNextStep({ ...promise, drafts_paused: true }, false, () => assert.fail('AI was called'));
+  assert.deepEqual([step.action, step.message], ['ask_owner', null]);
+  assert.match(step.reason, /paused/);
+});

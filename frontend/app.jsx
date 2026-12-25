@@ -2,11 +2,12 @@ import { findMemoryRule, learnFromReply, memoryIntent } from "./memory.mjs";
 import { answerQuestion } from "./assistant.js";
 import { draftPromise, localDate } from "./promise-draft.js";
 import React, { useEffect, useState as state } from "react";
-import { createRoot } from "react-dom/client";
 import { AnimatePresence, motion, MotionConfig, useReducedMotion } from "motion/react";
 import { Minus, House, BookOpen, Users, Brain, ArrowRight, ArrowLeft, Mic, Plus, Check, ChevronRight, Lock, Send, Eye, EyeOff, Trash2, Clock, Leaf, RotateCcw, PenLine, CalendarDays, MessageCircle } from "lucide-react";
 import {blocker,choices,priorities} from "./agreements.mjs";
-function Composer({dictate,submit}) {
+// The live site fills this in. Without it, everything here is the made-up demo.
+export const Site=React.createContext(null);
+export function Composer({dictate,submit}) {
   const [text,setText]=state("");
   const [choice,setChoice]=state("");
   const value=text.trim();
@@ -25,10 +26,9 @@ function Composer({dictate,submit}) {
       <button type="button" onClick={()=>setChoice(question?"update":"question")}>{question?"Use as update":"Ask instead"}</button></div>}
   </form>
 }
-function Brief({items,today,open}) {
+export function Brief({items,today,open,rows=priorities(items,today)}) {
   const [filter,setFilter]=state("All");
   const [expanded,expand]=state(false);
-  const rows=priorities(items,today);
   const urgent=rows.filter(r=>r.rank<=2).length;
   const shown=rows.filter(r=>filter==="All" || (filter==="Waiting" ? r.rank>=4 : r.rank<4));
   return <section className="brief">
@@ -96,7 +96,8 @@ const panelEntrance = {
   visible: { opacity: 1, y: 0, transition: { duration: 0.34, ease: "easeOut" } }
 };
 
-function OrmaChat({open,setOpen,conversation,ask,question,setQuestion,dictate}) {
+const demoPrompts=["What should I do next and why?", "What is on hold?", "What’s due today?", "Any overdue promises?", "Who’s waiting for a reply?"];
+export function OrmaChat({open,setOpen,conversation,ask,question,setQuestion,dictate,prompts=demoPrompts}) {
   const trigger=React.useRef(null);
   const input=React.useRef(null);
   const log=React.useRef(null);
@@ -124,7 +125,7 @@ function OrmaChat({open,setOpen,conversation,ask,question,setQuestion,dictate}) 
       <div className="chat-log" ref={log} role="log" aria-label="Conversation">
         {!conversation.length && <div className="welcome-chat">
           <p>What would you like to know about your customers or promises?</p>
-          {["What should I do next and why?", "What is on hold?", "What’s due today?", "Any overdue promises?", "Who’s waiting for a reply?"].map(prompt =>
+          {prompts.map(prompt =>
             <button key={prompt} onClick={()=>ask(prompt)}>{prompt}</button>)}
         </div>}
         {conversation.map(({prompt,summary,lines},index)=><div className="exchange" key={index}>
@@ -146,7 +147,9 @@ function previousMethod(){
   try { return localStorage.getItem(methodKey) } catch { return null }
 }
 function Policies(){
+  const site=React.useContext(Site);
   const [policy,setPolicy]=state("");
+  if(site) return <site.Policies/>;
   return <div className="policies">
     By continuing, you agree to our {["Terms","Privacy Policy"].map((name,i)=><React.Fragment key={name}>
       {!!i && " and "}<button type="button" aria-expanded={policy===name} onClick={()=>setPolicy(policy===name?"":name)}>{name}</button>
@@ -178,6 +181,9 @@ function scrollPages(root){
       page.style.setProperty("--pin",Math.min(0,height-boxes[i].height)+"px");
       const next=boxes[i+1];
       const cover=motion.matches||!next?0:Math.max(0,Math.min(1,1-next.top/height));
+      const distance=motion.matches || i===0 ? 0 : Math.max(0,Math.min(1,boxes[i].top/height));
+      page.style.setProperty("--distance",distance.toFixed(3));
+      page.toggleAttribute("data-faded",cover>.55 || distance>.75);
       page.style.setProperty("--cover",cover.toFixed(3));
     });
   }
@@ -246,7 +252,7 @@ function Story({begin}){
     </div></footer>
   </>
 }
-function Elephant() {
+export function Elephant() {
   return <svg className="elephant" viewBox="0 0 100 92" aria-hidden="true">
     <g fill="#327663" stroke="#194d40" strokeWidth="3">
       <path className="ear" d="M38 23C7 -4 -5 34 9 58Q20 77 37 57Z"/>
@@ -307,7 +313,7 @@ function Film({time,industry}){
     <p className="caption" aria-live="polite">{caption}</p>
   </>;
 }
-function Guide({close,industry}) {
+export function Guide({close,industry}) {
   const [time,seek]=state(0);
   const [playing,play]=state(true);
   const panel=React.useRef(null);
@@ -337,7 +343,7 @@ function Guide({close,industry}) {
       </div>
     </section>;
 }
-function CountRing({count}) {
+export function CountRing({count}) {
   const reduced = useReducedMotion();
   const [value, setValue] = state(0);
   useEffect(() => {
@@ -359,7 +365,7 @@ function CountRing({count}) {
     <span aria-hidden="true">{reduced ? count : value}</span>
   </strong>;
 }
-function Week({items,today}) {
+export function Week({items,today}) {
   const open = items.flatMap(x => x.tasks).filter(t => !t[4]);
   const days = Array.from({length:7}, (_,i) => {
     const day = new Date(Date.parse(today)+i*86400000).toISOString().slice(0,10);
@@ -388,7 +394,7 @@ function Week({items,today}) {
     {late>0 && <small>{late} overdue before today</small>}
   </article>
 }
-function Feedback({message,clear}) {
+export function Feedback({message,clear}) {
   const success = /saved|recorded|moved|closed/i.test(message);
   useEffect(()=>{
     if (!success) return;
@@ -402,14 +408,15 @@ function Feedback({message,clear}) {
     </button>
   </motion.div>}</AnimatePresence>
 }
-function App() {
+export function App() {
+  const site=React.useContext(Site);
   const reduceMotion = useReducedMotion();
   const [noteSave, setNoteSave] = state(0);
 
   const selectionTransition = reduceMotion ? { duration: 0 } : { type: "spring", stiffness: 420, damping: 34 };
   const rowFeedback = reduceMotion ? {} : { whileTap: { scale: 0.985 } };
 
-  let [page, P] = state("Welcome"), [items, I] = state([]), [id, J] = state(0), [mode, M] = state(""), [owner, O] = state("Anu"), [biz, B] = state(""), [note, N] = state(""), [draft, D] = state(null), [msg, S] = state(""), [query, Q] = state(""), [filter, F] = state("All"), [tab, T] = state("Now"), [show, V] = state(false), [today, H] = state("2026-12-25"), [answer, A] = state(""), [back, K] = state("Home");
+  let [page, P] = state(site?.startPage || "Welcome"), [items, I] = state([]), [id, J] = state(0), [mode, M] = state(""), [owner, O] = state("Anu"), [biz, B] = state(""), [note, N] = state(""), [draft, D] = state(null), [msg, S] = state(""), [query, Q] = state(""), [filter, F] = state("All"), [tab, T] = state("Now"), [show, V] = state(false), [today, H] = state("2026-12-25"), [answer, A] = state(""), [back, K] = state("Home");
   const [memory, setMemory] = state({ rules: [], observations: {}, removed: [] });
   const [industry,choose]=state(industries[0]);
   const [sector,setSector]=state("");
@@ -459,7 +466,7 @@ function App() {
   const modelResult = modelMatch?.question === pendingQuestion && modelMatch?.rules === rules ? modelMatch : null;
   const matchingRule = pendingQuestion && (modelResult ? candidates[modelResult.index] : findMemoryRule(pendingQuestion, rules));
   useEffect(() => {
-    if (!pendingQuestion || !rules.length || location.protocol === "file:") return;
+    if (!pendingQuestion || !rules.length || site || location.protocol === "file:") return;
     const controller = new AbortController();
     const entries = rules.slice(0, 12).map(({ question, answer }) => ({ question, answer }));
     fetch("/api/memory-match", {
@@ -601,7 +608,7 @@ function App() {
     S(k===1?"Due date moved.":k===5?"Promise link saved for this session.":"Promise updated and saved for this session.");
   }
   const link = (p) => <button className="link" onClick={() => go(p)}>{p}</button>;
-  const top = <div className="line">{logo}{welcome ? guideLink : btn(page === "Get started" ? "Sign out" : "Back", () => go(guest ? "Customer" : page==="Setup" ? "Get started" : auth && draft ? "Confirm" : inside ? "Home" : "Welcome"), <ArrowLeft />, "plain")}</div>;
+  const top = <div className="line">{logo}{welcome ? guideLink : btn(page === "Get started" && !site ? "Sign out" : "Back", () => go(guest ? "Customer" : page==="Setup" ? "Get started" : auth && draft ? "Confirm" : inside ? "Home" : "Welcome"), <ArrowLeft />, "plain")}</div>;
   function enterDemo(method){
     try {localStorage.setItem(methodKey,method)} catch {}
     go("Get started");
@@ -609,7 +616,8 @@ function App() {
   const lastUsed=method=>previousMethod()===method?<span className="last-method">Last used</span>:null;
   const hint = <p className="hint">Interactive demo · Use fictional details only. No account is created or email sent.</p>;
   let body;
-  if (welcome) body = <div className="landing"><div className="turn-page"><div>{top}<div className="hero"><section><small>Customer follow-ups for small businesses</small><h1>Pick up where you left off.</h1><p>Keep track of what you promised, what your customer agreed to, and what to do when plans change.</p><div className="actions">{btn("Sign in", () => go("Login"))}{btn("Create account", () => go("Register"), <ArrowRight />, "outline")}</div><a className="explore" href="#how-it-works" onClick={event=>{event.preventDefault();document.getElementById("how-it-works").scrollIntoView({behavior:reduceMotion?"instant":"smooth"})}}>See how it works ↓</a></section>{watch?<Guide industry={industry} close={()=>setWatch(false)}/>:<Scene />}</div></div></div><Story begin={()=>go("Register")}/></div>;
+  if (welcome) body = <div className="landing"><div className="turn-page"><div>{top}<div className="hero"><section><small>Orma remembers what you and your customers agree to</small><h1>Know what to do next and what can wait.</h1><p>Orma connects what you promised to what your customers promised. When plans change, it shows what you can still do, what needs to wait and why.</p><div className="actions">{btn("Sign in", () => go("Login"))}{btn("Create account", () => go("Register"), <ArrowRight />, "outline")}</div><a className="explore" href="#how-it-works" onClick={event=>{event.preventDefault();document.getElementById("how-it-works").scrollIntoView({behavior:reduceMotion?"instant":"smooth"})}}>See how it works ↓</a></section>{watch?<Guide industry={industry} close={()=>setWatch(false)}/>:<Scene />}</div></div></div><Story begin={()=>go("Register")}/></div>;
+  else if (auth && site) body = <site.SignIn openDemo={()=>go("Get started")}/>;
   else if (auth) body = <>{title("Owner access", page === "Login" ? "Welcome back" : page === "Reset" ? "Reset password" : "Create account")}{hint}{page !== "Reset" && btn("Continue with Google · Demo", () => enterDemo("google"), lastUsed("google"), "outline")}{form(() => page === "Reset" ? S("Demo reset requested. A real link would expire in 15 minutes.") : enterDemo("email"), <><label>Email address {lastUsed("email")}<input type="email" required placeholder="you@example.com" /></label>{page !== "Reset" && <label>Demo password<div className="line"><input type={show ? "text" : "password"} required autoComplete="off" placeholder="Use a pretend password" />{btn(show ? "Hide" : "Show", () => V(!show), show ? <EyeOff /> : <Eye />, "plain")}</div></label>}</>, page === "Reset" ? "Preview reset" : page === "Login" ? "Sign in" : "Create account")}{page!=="Reset" && <Policies/>}<div className="actions">{page === "Login" ? <>{btn("Forgot password?", () => go("Reset"), null, "plain")}{btn("Create account", () => go("Register"), null, "plain")}</> : link("Login")}</div></>;
   else if (page === "Get started") body = <>
     {title("Welcome to Orma", "How would you like to start?")}
@@ -843,4 +851,3 @@ function App() {
   }, <RotateCcw />, "plain")}</aside>}
 <motion.main key={page} initial={reduceMotion ? false : { opacity: 0, y: 11 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.28, ease: "easeOut" }} className={inside ? "workspace" : ""}>{welcome ? body : <div className={watch?"split-guide":""}><div className={inside ? "content" : "narrow"}>{!guest && !watch && <div className="guide-bar">{guideLink}</div>}{!inside ? guest ? <div className="line"><b>{biz}</b>{btn("Back", () => go("Customer"), <ArrowLeft />, "plain")}</div> : top : !nav[page] && btn("Back", () => go(page === "Confirm" ? "Capture" : page === "Capture" ? back : "Home"), <ArrowLeft />, "plain")}{body}</div>{watch && <Guide industry={industry} close={()=>setWatch(false)}/>}</div>}</motion.main>{inside && <OrmaChat open={chatOpen} setOpen={setChatOpen} conversation={conversation} question={question} setQuestion={setQuestion} ask={ask} dictate={dictate}/>}<Feedback message={msg} clear={S}/></MotionConfig>;
 }
-createRoot(document.getElementById("root")).render(<App />);
