@@ -105,6 +105,17 @@ function Scene() {
 <path d="M418 371c53-23 40 44-2 30" stroke="#fcf1d2" strokeWidth="10" fill="none" /><path d="M356 359h71q0 70-36 70t-35-70" fill="#fff4db" /><ellipse cx="391" cy="359" rx="35" ry="8" fill="#804927" stroke="#fff4db" strokeWidth="4" />
 </svg>;
 }
+function PromiseExample(){
+  return <div className="agreement">
+    <div className="exchange">
+      <p><b>Maya</b>I’ll confirm the guest count tomorrow. Could you send the menu?</p>
+      <p><b>You</b>Of course. I’ll send it today.</p>
+    </div>
+    <div className="agreement-title"><Elephant/> What you agreed</div>
+    <div className="sample-line"><span>Send Maya the menu</span><strong>Today</strong></div>
+    <div className="sample-line"><span>Maya confirms guest count</span><strong>Tomorrow</strong></div>
+  </div>
+}
 const pageLabel=name=>name==="Memory"?"Settings":name;
 const nav = { Home: House, Deals: BookOpen, Customers: Users, Memory: Brain };
 import {industries,workspace} from "./industries.mjs";
@@ -192,84 +203,78 @@ function Policies(){
     </section>}
   </div>
 }
-function scrollPages(root){
-  const pages=Array.from(root.querySelectorAll(".turn-page"));
-  const motion=matchMedia("(prefers-reduced-motion: reduce)");
-  let frame;
-  function draw(){
-    frame=0;
-    if(!root.getClientRects().length) return;
-    const height=window.innerHeight;
-    const boxes=pages.map(page=>page.getBoundingClientRect());
-    pages.forEach((page,i)=>{
-      // Taller pages scroll normally until their bottom edge reaches the viewport.
-      page.style.setProperty("--pin",Math.min(0,height-boxes[i].height)+"px");
-      const next=boxes[i+1];
-      const cover=motion.matches||!next?0:Math.max(0,Math.min(1,1-next.top/height));
-      const distance=motion.matches || i===0 ? 0 : Math.max(0,Math.min(1,boxes[i].top/height));
-      page.style.setProperty("--distance",distance.toFixed(3));
-      page.toggleAttribute("data-faded",cover>.55 || distance>.75);
-      page.style.setProperty("--cover",cover.toFixed(3));
-    });
-  }
-  function schedule(){if(!frame)frame=requestAnimationFrame(draw)}
-  function reveal(event){
-    if(motion.matches || !event.target.matches(":focus-visible")) return;
-    const page=event.target.closest(".turn-page");
-    if(page && Number(page.style.getPropertyValue("--cover"))>.05){
-      const distance=pages.slice(0,pages.indexOf(page)).reduce((y,p)=>y+p.offsetHeight,0);
-      window.scrollBy(0,root.getBoundingClientRect().top+distance);
-    }
-  }
-  const observer=new ResizeObserver(schedule);
-  pages.forEach(p=>observer.observe(p));
-  window.addEventListener("scroll",schedule,{passive:true});
-  window.addEventListener("resize",schedule);
-  root.addEventListener("focusin",reveal);
-  motion.addEventListener("change",schedule);
-  draw();
-  return ()=>{
-    observer.disconnect();
-    cancelAnimationFrame(frame);
-    window.removeEventListener("scroll",schedule);
-    window.removeEventListener("resize",schedule);
-    root.removeEventListener("focusin",reveal);
-    motion.removeEventListener("change",schedule);
-  };
-}
 function Story({begin}){
+  const first=React.useRef(null);
+  useEffect(()=>{
+    const root=first.current.parentElement;
+    const pages=Array.from(root.children);
+    const motion=matchMedia("(prefers-reduced-motion: reduce)");
+    let frame;
+    function draw(){
+      frame=0;
+      const top=root.getBoundingClientRect().top;
+      const heights=pages.map(page=>page.offsetHeight);
+      let edge=top;
+      pages.forEach((page,i)=>{
+        edge+=heights[i];
+        // Pin the outgoing section briefly while the next one slides over it.
+        const span=Math.min(innerHeight,heights[i]);
+        const distance=Math.max(0,Math.min(1,(edge-heights[i])/innerHeight));
+        page.style.setProperty("--enter",Math.max(0,(distance-.52)/.48).toFixed(3));
+        const cover=motion.matches || !pages[i+1]?0:Math.min(1,Math.max(0,1-edge/span));
+        page.style.setProperty("--pin",span-heights[i]+"px");
+        page.style.setProperty("--cover",cover.toFixed(3));
+        page.toggleAttribute("data-faded",cover>.65);
+      });
+    }
+    function schedule(){if(!frame) frame=requestAnimationFrame(draw)}
+    function reveal(e){
+      const page=e.target.closest(".turn-page");
+      if(page && e.target.matches(":focus-visible") && Number(page.style.getPropertyValue("--cover"))>.05)
+        window.scrollTo(0,scrollY+root.getBoundingClientRect().top+pages.slice(0,pages.indexOf(page)).reduce((y,p)=>y+p.offsetHeight,0));
+    }
+    const observer=new ResizeObserver(schedule);
+    pages.forEach(page=>observer.observe(page));
+    window.addEventListener("scroll",schedule,{passive:true});
+    window.addEventListener("resize",schedule);
+    root.addEventListener("focusin",reveal);
+    motion.addEventListener("change",schedule);
+    draw();
+    return ()=>{
+      observer.disconnect();
+      cancelAnimationFrame(frame);
+      window.removeEventListener("scroll",schedule);
+      window.removeEventListener("resize",schedule);
+      root.removeEventListener("focusin",reveal);
+      motion.removeEventListener("change",schedule);
+    };
+  },[]);
   const [step,setStep]=state(0);
   const [lesson,setLesson]=state(0);
   const [evening,setEvening]=state("");
-  const start=React.useRef(null);
-  useEffect(()=>scrollPages(start.current.parentElement),[]);
   return <>
-    <section className="turn-page" ref={start} id="how-it-works"><div className="story-row">
-      <div><small>01 / Both sides of the agreement</small><h2>One conversation.<br/>Two promises.</h2>
-        <p>After a customer call, tell Orma what you agreed. It picks out your task and the customer’s, so you can check both at a glance.</p></div>
-      <div className="story-card">
-        <blockquote>“I’ll send the menu today. The customer will tell me tomorrow how many guests are coming.”</blockquote>
-        <div className="sample-line"><b>You</b><span>Send menu</span><strong>Today</strong></div>
-        <div className="sample-line"><b>Customer</b><span>Confirm guest count</span><strong>Tomorrow</strong></div>
+    <section className="turn-page" ref={first} id="how-it-works"><div className="story-row">
+      <div><h2>One conversation.<br/>Two promises.</h2>
+        <p>Paste a chat or describe a call. Orma picks out what each of you agreed to so you can check the dates before saving.</p>
       </div>
+      <PromiseExample />
     </div></section>
-    <section className="turn-page"><div className="story-row">
-      <div><small>02 / When plans change</small><h2>Can I send the quote yet?</h2>
-        <p>You need the guest count to work out the price. Your customer asks for two more days. See what changes when you agree.</p></div>
+    <section className="turn-page quote-example"><div className="story-row">
+      <div><h2>Can I send the quote yet?</h2>
+        <p>Maya needs two more days to confirm the guest count. Try moving her deadline and see what happens to yours.</p></div>
       <div className="story-card interactive">
-        <small>Ask Orma · What should I do next?</small>
         <div aria-live="polite" key={step}>
           <div className="sample-line"><b>Guest count</b><span>{step===1 && <s>Tomorrow</s>} {["Tomorrow","In 3 days","50 guests"][step]}</span></div>
-          <div className="story-answer"><Elephant/><p>{["Send the menu today. You can work out the price once you know how many guests are coming.","The menu is still due today. Wait for the new guest count before sending the quote.","The customer confirmed 50 guests. You can now price the menu for 50 and send your quote."][step]}</p></div>
+          <div className="story-answer"><Elephant/><p>{["Send the menu today. You can work out the price once you know how many guests are coming.","Send the menu today as planned. The quote can wait until Maya confirms the guest count in three days.","The customer confirmed 50 guests. You can now price the menu for 50 and send your quote."][step]}</p></div>
         </div>
         <button className="primary" onClick={()=>setStep((step+1)%3)}>{["Give them two more days","Customer confirms 50 guests","Try again"][step]}<ArrowRight/></button>
       </div>
     </div></section>
     <section className="turn-page"><div className="story-row">
-      <div><small>03 / Orma learns your routine</small><h2>What time is “evening” for you?</h2>
+      <div><h2>What time is “evening” for you?</h2>
         <p>Choose the same time twice for an evening call. The next time you say “evening”, Orma suggests your usual time. You can always change it.</p></div>
       <div className="story-card interactive">
-        <small>Try it · {["First call","Another customer","Next time"][lesson]}</small>
+        <small>{["First call","Another customer","Next time"][lesson]}</small>
         <div aria-live="polite" key={lesson}>
           <blockquote>{["“I’ll call this evening to discuss the menu.”","“I’ll call this evening to check the guest count.”","“I’ll call this evening to go over the quote.”"][lesson]}</blockquote>
           {lesson===0 && <p>When would you like to make this call?</p>}
@@ -280,9 +285,9 @@ function Story({begin}){
           : <button className="primary" onClick={()=>setLesson(lesson===1?2:0)}>{lesson===1?"Use "+evening+" again":"Reset example"}<ArrowRight/></button>}
       </div>
     </div></section>
-    <footer className="turn-page"><div className="story-end"><h2>Try it with a sample business.</h2>
-      <p>{industries.map(d=>d.name).join(" · ")}</p>
-      <button className="primary" onClick={begin}>Get started <ArrowRight/></button>
+    <footer className="turn-page"><div className="story-end"><h2>Try Orma for yourself.</h2>
+      <p>Explore a sample business without signing in.</p>
+      <button className="primary" onClick={begin}>Try the demo <ArrowRight/></button>
       <Policies/>
     </div></footer>
   </>
@@ -408,6 +413,17 @@ export function Guide({close,industry}) {
         <button className="plain" onClick={()=>seek(Math.min(duration,(Math.floor(time/sceneSeconds)+1)*sceneSeconds))}>Next</button>
       </div>
     </section>;
+}
+export function OverviewCounts({rows}){
+  const count=(...labels)=>rows.filter(row=>labels.includes(row.label)).length;
+  const overdue=count("Overdue");
+  const totals=[
+    [count("Today","Overdue","Follow up","Check status"),overdue?"Due today ("+overdue+" overdue)":"Due today"],
+    [count("Waiting","On hold"),"Waiting"],
+    [count("Upcoming","No date","Quiet"),"Pending"]
+  ];
+  return <div className="relationship-overview">{totals.map(([value,label])=>
+    <div key={label}><CountRing key={value} count={value}/><span>{label}</span></div>)}</div>
 }
 export function CountRing({count}) {
   const reduced = useReducedMotion();
@@ -682,7 +698,13 @@ export function App() {
     S(k===1?"Due date moved.":k===5?"Promise link saved for this session.":"Promise updated and saved for this session.");
   }
   const link = (p) => <button className="link" onClick={() => go(p)}>{p}</button>;
-  const top = <div className="line">{logo}{welcome ? guideLink : btn(page === "Get started" && !site ? "Sign out" : "Back", () => go(guest ? "Customer" : page==="Setup" ? "Get started" : auth && draft ? "Confirm" : inside ? "Home" : "Welcome"), <ArrowLeft />, "plain")}</div>;
+  function exitDemo(destination){
+    samples.current.clear();
+    setSector(""); choose(industries[0]);
+    M(""); D(null); N("");
+    go(destination);
+  }
+  const top = <div className="line">{logo}{welcome ? <div className="welcome-links">{guideLink}{btn("Sign in",()=>go("Login"),null,"plain")}</div> : btn(page === "Get started" && !site ? "Sign out" : "Back", () => go(guest ? "Customer" : page==="Setup" ? "Get started" : auth && draft ? "Confirm" : inside ? "Home" : "Welcome"), <ArrowLeft />, "plain")}</div>;
   function enterDemo(method){
     try {localStorage.setItem(methodKey,method)} catch {}
     go("Get started");
@@ -690,19 +712,21 @@ export function App() {
   const lastUsed=method=>previousMethod()===method?<span className="last-method">Last used</span>:null;
   const hint = <p className="hint">Interactive demo · Use fictional details only. No account is created or email sent.</p>;
   let body;
-  if (welcome) body = <div className="landing"><div className="turn-page"><div>{top}<div className="hero"><section><small>Orma remembers what you and your customers agree to</small><h1>Know what to do next and what can wait.</h1><p>Orma connects what you promised to what your customers promised. When plans change, it shows what you can still do, what needs to wait and why.</p><div className="actions">{btn("Sign in", () => go("Login"))}{btn("Create account", () => go("Register"), <ArrowRight />, "outline")}</div><a className="explore" href="#how-it-works" onClick={event=>{event.preventDefault();document.getElementById("how-it-works").scrollIntoView({behavior:reduceMotion?"instant":"smooth"})}}>See how it works ↓</a></section>{watch?<Guide industry={industry} close={()=>setWatch(false)}/>:<Scene />}</div></div></div><Story begin={()=>go("Register")}/></div>;
-  else if (auth && site) body = <site.SignIn openDemo={()=>go("Get started")}/>;
+  if (welcome) body = <div className="landing"><div className="turn-page"><div>{top}<div className="hero"><section><h1>What you promised.<br/><em>What you’re waiting on.</em></h1><p>Orma remembers what each customer prefers, spots when one promise depends on another, and uses past replies to draft your next message.</p><div className="actions">{btn("Try the demo", () => go("Sample picker"))}{btn("Create account", () => go("Register"), <ArrowRight />, "outline")}</div><a className="explore" href="#how-it-works" onClick={event=>{event.preventDefault();document.getElementById("how-it-works").scrollIntoView({behavior:reduceMotion?"instant":"smooth"})}}>See how it works ↓</a></section>{watch?<Guide industry={industry} close={()=>setWatch(false)}/>:<Scene />}</div></div></div><Story begin={()=>go("Sample picker")}/></div>;
+  else if (auth && site) body = <site.SignIn key={page} joining={page==="Register"} go={go} openDemo={()=>go("Sample picker")}/>;
   else if (auth) body = <>{title("Owner access", page === "Login" ? "Welcome back" : page === "Reset" ? "Reset password" : "Create account")}{hint}{page !== "Reset" && btn("Continue with Google · Demo", () => enterDemo("google"), lastUsed("google"), "outline")}{form(() => page === "Reset" ? S("Demo reset requested. A real link would expire in 15 minutes.") : enterDemo("email"), <><label>Email address {lastUsed("email")}<input type="email" required placeholder="you@example.com" /></label>{page !== "Reset" && <label>Demo password<div className="line"><input type={show ? "text" : "password"} required autoComplete="off" placeholder="Use a pretend password" />{btn(show ? "Hide" : "Show", () => V(!show), show ? <EyeOff /> : <Eye />, "plain")}</div></label>}</>, page === "Reset" ? "Preview reset" : page === "Login" ? "Sign in" : "Create account")}{page!=="Reset" && <Policies/>}<div className="actions">{page === "Login" ? <>{btn("Forgot password?", () => go("Reset"), null, "plain")}{btn("Create account", () => go("Register"), null, "plain")}</> : link("Login")}</div></>;
-  else if (page === "Get started") body = <>
+  else if (page === "Get started" || page === "Sample picker") body = <>
+    {page==="Get started" ? <>
     {title("Welcome to Orma", "How would you like to start?")}
     <article>
       <h2>Set up your business</h2>
       <p>Tell Orma what you do, then start with an empty workspace.</p>
       {btn("Set up my business",()=>go("Setup"))}
     </article>
+    </> : <><h1>Try the demo</h1><p>Choose a sample business. Use fictional details only. Changes disappear when you leave or reload.</p></>}
     <article>
-      <h2>Explore a sample business</h2>
-      <p>Choose an industry to try its customer conversations and follow-ups.</p>
+      {page==="Get started" && <h2>Explore a sample business</h2>}
+      {page==="Get started" && <p>Choose an industry to try its customer conversations and follow-ups.</p>}
       <label>Sample industry
         <select value={industry.name} onChange={e=>choose(industries.find(d=>d.name===e.target.value))}>
           {industries.map(d=><option key={d.name}>{d.name}</option>)}
@@ -713,7 +737,7 @@ export function App() {
         <span>{industry.jobs[0]} · {industry.people[0]}</span>
         <span>Waiting for {industry.people[0].split(" ")[0]} to {industry.waiting.toLowerCase()}.</span>
       </div>
-      {btn("Try a sample",()=>start(industry),<ArrowRight/>,"outline")}
+      {btn(page==="Sample picker"?"Explore Orma":"Try a sample",()=>{site?.demoStarted?.();start(industry)},<ArrowRight/>,page==="Sample picker"?"primary":"outline")}
     </article>
   </>;
   else if (page === "Setup") body = <>
@@ -747,8 +771,7 @@ export function App() {
   else if (page === "Confirm") body = <>{title("Review update", "Check the details")}{form(save, <>{["name", "job", "price"].map((k, i) => <div key={k}>{field(["Customer", "Project (optional)", "Amount in INR (optional)"][i], draft[k], (v) => D({ ...draft, [k]: v }), i === 2 ? "number" : "text", i === 0)}</div>)}{draft.tasks.map((t, i) => <motion.article key={i} initial={reduceMotion ? false : { opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.24, ease: "easeOut" }}>{field("Promise " + (i + 1), t[0], (v) => update(i, 0, v))}{field("Due date", t[1], (v) => update(i, 1, v), "date")}<div className="actions">{btn(t[2] ? "Customer: " + (draft.name || "Unspecified") : "Owner: " + owner, () => update(i, 2, !t[2]), <Users />, "outline")}{btn(t[3] ? "Shared" : "Private", () => update(i, 3, !t[3]), t[3] ? <Eye /> : <Lock />, "outline")}{draft.tasks.length > 1 && btn("Remove", () => D({ ...draft, tasks: draft.tasks.filter((_, j) => i !== j) }), <Trash2 />, "plain")}</div></motion.article>)}{btn("Add promise", () => D({ ...draft, tasks: [...draft.tasks, ["", "", false, false]] }), <Plus />, "plain")}</>, mode ? "Confirm and save" : "Sign in to save")}{btn("Edit original update", () => go("Capture"), <PenLine />, "plain")}</>;
   else if (["Home", "Customers", "Deals"].includes(page)) {
     const home = page === "Home";
-    const waiting = items.filter(customer => customer.question).length;
-    const dueCount = items.flatMap(customer => customer.tasks).filter(task => !task[4] && task[1] <= today).length;
+    const priorityRows=priorities(items,today);
     const directory = <div className="relationship-list">{list.map(customer => {
       const next = due(customer);
       const status = page==="Deals" ? statusNames[demoStatus(customer)] : customer.question ? "Reply needed" : next ? next[1] === today ? "Due today" : date(next[1]) : "Up to date";
@@ -761,7 +784,7 @@ export function App() {
     })}{!list.length && <div className="list-empty"><p>{items.length ? "No customers match this view." : "Add a conversation to start building a customer record."}</p></div>}</div>;
     body = <>
       <header className="relationship-header">
-        <div><p>{home ? date(today) : biz}</p><h1>{home ? "Hello, " + owner : pageLabel(page)}</h1></div>
+        <div><p>{home ? date(today)+" \u00b7 "+biz : biz}</p><h1>{home ? "Hello, " + owner : pageLabel(page)}</h1></div>
         {home && <TestDate sample={mode==="Sample"} today={today} baseline={mode==="Sample" ? "2026-12-25" : localDate(new Date())} change={H}/>}
       </header>
       {home && mode==="Sample" && <details key={industry.name} className="demo-menu"><summary>Demo controls</summary><div>
@@ -771,21 +794,15 @@ export function App() {
         </select>
       </label>
       <div className="actions">
+        {site && btn("Create account",()=>exitDemo("Register"))}
         {btn("Next day (testing only)",()=>H(new Date(Date.parse(today)+864e5).toISOString().slice(0,10)),<CalendarDays/>,"plain")}
         {btn("Reset sample",()=>{if(confirm("Reset this industry’s sample data? Your changes to this sample will be lost.")) start(industry,null,true)},<RotateCcw/>,"plain")}
       </div></div></details>}
       {home && mode==="Demo" && <p>{biz} · {sector}</p>}
       {home ? <motion.div key={industry.name} variants={overviewEntrance} initial={reduceMotion ? false : "hidden"} animate="visible">
+        <Brief rows={priorityRows} open={open}/>
+        <OverviewCounts rows={priorityRows}/>
         <Composer dictate={dictate} submit={fromHome}/>
-        <Brief items={items} today={today} open={open}/>
-        <motion.div className="relationship-overview" variants={reduceMotion ? undefined : panelEntrance}>
-          {[[items.length, "Customer records"], [waiting, "Awaiting a reply"], [dueCount, "Promises due"]].map(([count, label]) =>
-            <div key={label}>
-              <CountRing key={count} count={count}/>
-              <span>{label}</span>
-            </div>
-          )}
-        </motion.div>
         <Week items={items} today={today}/>
         <motion.div className="relationship-grid" variants={reduceMotion ? undefined : panelEntrance}>
           <section><div className="section-heading"><h2>Follow up</h2></div>{directory}</section>
@@ -891,11 +908,11 @@ export function App() {
       A("");
       S("Reply sent in this demo.");
     } else S("Write a response first.");
-  }, <Send />)}</article>}{c.tasks.map((t, i) => t[4] ? null : <article key={i}><small>{t[2] ? c.name : "You"} · {t[3] ? "Shared" : "Private"} · {date(t[1])}</small><h2>{t[0]}</h2><LinkPromise record={c} task={t} change={value=>taskEdit(i,5,value)}/><div className="actions">{btn("Kept", () => taskEdit(i, 4, "Kept"), <Check />, "outline")}<form className="move" key={t[1]} onSubmit={event => {
+  }, <Send />)}</article>}{c.tasks.map((t, i) => t[4] ? null : <article key={i}><small>{t[2] ? c.name : "You"} · {t[3] ? "Shared" : "Private"} · {date(t[1])}</small><h2>{t[0]}</h2><LinkPromise record={c} task={t} change={value=>taskEdit(i,5,value)}/><div className="actions">{btn("Mark as done", () => taskEdit(i, 4, "Kept"), <Check />)}<form className="move" key={t[1]} onSubmit={event => {
     event.preventDefault();
     const newDate = new FormData(event.currentTarget).get("newDate");
     if (newDate && newDate !== t[1]) taskEdit(i, 1, newDate);
-  }}><input aria-label="New due date" name="newDate" type="date" defaultValue={t[1]} required /><button className="outline">Move date</button></form>{btn("Close", () => taskEdit(i, 4, "Closed"), null, "plain")}</div></article>)}{btn(c.paused ? "Resume assistant" : "Pause assistant", () => patch({ paused: !c.paused }), null, "outline")}</> : tab === "Facts" ? <article><h2>Customer details</h2>{c.job && <p>{c.job}</p>}<p>{money(c.price)}</p><form key={id} onSubmit={event => {
+  }}><input aria-label="New due date" name="newDate" type="date" defaultValue={t[1]} required /><button className="outline">Change date</button></form>{btn("No longer needed", () => taskEdit(i, 4, "Closed"), null, "outline")}</div></article>)}{btn(c.paused ? "Resume assistant" : "Pause assistant", () => patch({ paused: !c.paused }), null, "outline")}</> : tab === "Facts" ? <article><h2>Customer details</h2>{c.job && <p>{c.job}</p>}<p>{money(c.price)}</p><form key={id} onSubmit={event => {
     event.preventDefault();
     const note = String(new FormData(event.currentTarget).get("relationship-note") || "").trim();
     patch({ note, company: new FormData(event.currentTarget).get("company").trim() });
@@ -914,12 +931,6 @@ export function App() {
       <Icon /><span>{pageLabel(name)}</span>
     </button>;
   })}
-</nav>{!["Home","Capture","Confirm"].includes(page) && btn("New update", capture, <Plus />)}{btn("Exit demo", () => {
-    samples.current.clear(); setSector(""); choose(industries[0]);
-    M("");
-    D(null);
-    N("");
-    go("Welcome");
-  }, <RotateCcw />, "plain")}</aside>}
+</nav>{!["Home","Capture","Confirm"].includes(page) && btn("New update", capture, <Plus />)}{btn("Exit demo", () => exitDemo("Welcome"), <RotateCcw />, "plain")}</aside>}
 <motion.main key={page} initial={reduceMotion ? false : { opacity: 0, y: 11 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.28, ease: "easeOut" }} className={inside ? "workspace" : ""}>{welcome ? body : <div className={watch?"split-guide":""}><div className={inside ? "content" : "narrow"}>{!guest && !inside && !watch && <div className="guide-bar">{guideLink}</div>}{!inside ? guest ? <div className="line"><b>{biz}</b>{btn("Back", () => go("Customer"), <ArrowLeft />, "plain")}</div> : top : !nav[page] && btn("Back", () => go(page === "Confirm" ? "Capture" : page === "Capture" ? back : "Home"), <ArrowLeft />, "plain")}{body}</div>{watch && <Guide industry={industry} close={()=>setWatch(false)}/>}</div>}</motion.main>{inside && <OrmaChat open={chatOpen} setOpen={setChatOpen} conversation={conversation} question={question} setQuestion={setQuestion} ask={ask} dictate={dictate}/>}<Feedback message={msg} clear={S}/></MotionConfig>;
 }

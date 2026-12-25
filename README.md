@@ -2,7 +2,7 @@
 
 Small business owners lose work when details, promises and follow-ups slip from memory. Orma finds who promised what in a message or voice note, keeps each customer and deal up to date, reminds the owner when it is due, and drafts the follow-up. The owner checks everything before it is saved, and sends every message themselves.
 
-This is a student project in testing. Please use made-up messages only.
+This is a student project in testing. You can use your real work, but change customer names and leave out private details. Use made-up details in voice notes.
 
 ## What it does
 

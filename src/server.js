@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { gzipSync } from 'node:zlib';
 import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
@@ -720,6 +721,7 @@ const server = createServer(async (request, response) => {
       return reply(response, 200, { ok: true });
     }
     const [path, query = ''] = request.url.split('?');
+    const triedDemo = /(?:^|; *)orma_demo=1(?:;|$)/.test(request.headers.cookie || '');
     // A shared page is the same app, which reads the token from the address. It must not be listed by search engines.
     const sharedPage = /^\/p\/[\w-]{32}$/.test(path);
     if (sharedPage || path === '/api/shared') response.setHeader('X-Robots-Tag', 'noindex, nofollow');
@@ -731,7 +733,10 @@ const server = createServer(async (request, response) => {
     }
     if (request.method === 'GET' && path === '/auth/google') {
       if (!auth) throw new HttpError(503, 'Sign-in is not ready. Try again in a moment.');
-      const { location, cookie } = auth.start(new URLSearchParams(query).get('invite') ?? '');
+      const asked = new URLSearchParams(query);
+      // A link on another site must not be able to agree for someone, so the tick only counts from Orma's own page.
+      const agreed = request.headers['sec-fetch-site'] === 'same-origin' ? asked.get('agreed') : null;
+      const { location, cookie } = auth.start(asked.get('invite') ?? '', agreed);
       response.writeHead(302, { Location: location, 'Set-Cookie': cookie });
       return response.end();
     }
@@ -741,12 +746,20 @@ const server = createServer(async (request, response) => {
         response.writeHead(302, { Location: `/?signin=${session.refused}` });
         return response.end();
       }
-      if (session?.user.is_new) track(session.user.id, 'signed up');
+      if (session?.user.is_new) track(session.user.id, 'signed up', { after_demo: triedDemo });
+      if (session?.agreed) track(session.user.id, 'accepted notice');
       response.writeHead(302, session ? { Location: '/', 'Set-Cookie': session.cookies } : { Location: '/?signin=failed' });
       return response.end();
     }
     if (request.method === 'POST' && request.headers.origin !== baseUrl) {
       throw new HttpError(403, 'Open Orma from its own address and try again.');
+    }
+    if (request.method === 'POST' && request.url === '/api/demo-start') {
+      if (!triedDemo && env('POSTHOG_KEY')) {
+        response.setHeader('Set-Cookie', 'orma_demo=1; Path=/; Max-Age=86400; HttpOnly; SameSite=Lax' + (baseUrl.startsWith('https:') ? '; Secure' : ''));
+        track('demo-' + randomUUID(), 'started demo', { $process_person_profile: false });
+      }
+      return reply(response, 200, { ok: true });
     }
     // The stop link in the morning email works without signing in. Opening it changes nothing, because mail apps open links by themselves.
     if (path === '/email/stop') {
@@ -795,8 +808,7 @@ const server = createServer(async (request, response) => {
       if ((await readJsonBody(request, 1_000))?.noticeVersion !== noticeVersion) {
         throw new HttpError(409, 'The privacy notice has changed. Reload the page and read it again.');
       }
-      await auth.agree(user.id);
-      track(user.id, 'accepted notice');
+      if (await auth.agree(user.id)) track(user.id, 'accepted notice');
       return reply(response, 200, { ok: true });
     }
     if (request.method === 'POST' && request.url === '/api/welcomed') {

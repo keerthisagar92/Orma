@@ -5,7 +5,7 @@ import React, { useContext, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { motion, MotionConfig } from "motion/react";
 import { ArrowLeft, ArrowRight, BookOpen, Brain, Check, ChevronRight, Eye, House, Lock, Mic, Plus, Send, UserRound, Users } from "lucide-react";
-import { App, Brief, Composer, CountRing, Elephant, Feedback, Guide, OrmaChat, Site, TestDate, Week } from "./app.jsx";
+import { App, Brief, Composer, OverviewCounts, Elephant, Feedback, Guide, OrmaChat, Site, TestDate, Week } from "./app.jsx";
 import { call, clock, day, dealTitle, groupByCustomer, isoDay, isDoubtful, isOpen, livePriorities, messageWords, nameOf, planUse, reviewScore, shortDay, when } from "./live.mjs";
 import { industries } from "./industries.mjs";
 import { maskDetails } from "../public/mask.js";
@@ -14,6 +14,7 @@ const sourceNames = { whatsapp: "WhatsApp", email: "Email", call: "Phone call", 
 const owedNames = { owner: "You", customer: "Customer", unclear: "Not clear" };
 import {DealFilters, statusNames} from "./deal-filters.jsx";
 import { priceLabel, readAmount, rupees } from "../src/amounts.js";
+import { noticeVersion } from "../src/notice.js";
 const dealGroup = deal => deal.status === "closed" ? (deal.outcome === "lost" ? "lost" : "completed") : deal.status;
 const dealLabel = deal => (deal.outcome === "accepted" && deal.status !== "in_progress" ? "Confirmed · " : "") + statusNames[dealGroup(deal)];
 const detailNames = { preference: "Preference", decider: "Who decides", question: "Question or worry", date: "Important date", contact: "How to reach them" };
@@ -84,16 +85,17 @@ function NoticeList({ contact }) {
     <li><strong>Who reads your text:</strong> OpenAI’s AI finds the names, promises, deals and details. When you add an update, ask a question, open a customer’s question or a promise is due, it also reads what you saved, including your earlier replies. OpenAI may keep the text for up to 30 days to check for misuse.</li>
     <li><strong>If you record a voice note or question:</strong> use made-up details. Sarvam AI turns it into text, and may keep recordings and use them to improve its AI. Orma does not keep the recording, and cannot hide spoken details first.</li>
     <li><strong>If you listen to a reply:</strong> Sarvam AI gets the text of that reply, which can include a customer’s name, and turns it into speech. Spoken replies are off until you turn them on or tap Read aloud.</li>
-    <li><strong>What Orma hides first:</strong> phone numbers, emails and other long numbers in your text. It does not hide names. While Orma is being tested, please use made-up names and messages. Orma reads the text as soon as you paste or record.</li>
+    <li><strong>What Orma hides first:</strong> phone numbers, emails and other long numbers in your text. It does not hide names. Please change customer names before you add a message. Orma reads the text as soon as you paste or record.</li>
     <li><strong>Never paste:</strong> health, religion, bank, ID or children’s details.</li>
-    <li><strong>Where it is kept:</strong> our database is on Supabase and the app runs on Railway. We count actions, such as “promise saved”, with PostHog, without any of your text.</li>
+    <li><strong>Where it is kept:</strong> our database is on Supabase and the app runs on Railway. We count actions, such as “promise saved”, with PostHog, without any of your text. We count demo starts separately and use a one-day cookie to see whether a signup follows a demo.</li>
     <li><strong>How long:</strong> until you delete it, or 31 January 2027 at the latest.</li>
     {contact && <li><strong>Questions or requests:</strong> <a href={"mailto:" + contact}>{contact}</a></li>}
   </ul>;
 }
-const Policies = () => <div className="policies">By continuing, you agree to the Terms and Privacy Policy.
-  <details><summary>Terms</summary><p>Use fictional messages and names only. Only share material you have permission to use. Check every suggestion before you save it or act on it. Keep your own records during testing.</p></details>
-  <details><summary>Privacy Policy: what Orma saves and who reads it</summary><NoticeList/><p>This browser remembers that you used Google to sign in. Clear site data to remove that label.</p></details></div>;
+const Documents = ({ contact }) => <div className="policies">
+  <details><summary>Terms</summary><p>Orma is a student project in testing. You can use your real work, but change customer names and leave out phone numbers and private details. Use made-up details in voice notes. Only share material you have permission to use. Check every suggestion before you save it or act on it. Keep your own records during testing.</p></details>
+  <details><summary>Privacy Policy: what Orma saves and who reads it</summary><NoticeList contact={contact}/><p>This browser remembers that you used Google to sign in. Clear site data to remove that label.</p></details></div>;
+const Policies = () => <><p className="policies">By continuing, you agree to the Terms and Privacy Policy.</p><Documents/></>;
 const signedInBefore = "orma.lastLogin";
 const lastLogin = () => { try { return localStorage.getItem(signedInBefore); } catch { return null; } };
 
@@ -103,26 +105,45 @@ const problems = {
   invite: "Orma is only open to invited testers. Open the invite link you were sent, then sign in.",
   full: "Orma is full for now, so new people cannot join. If you joined before, sign in with the same Google account.",
 };
-function SignIn({ openDemo }) {
-  const invite = query.get("invite");
+// The short notice and its tick. The full text opens below it.
+function Consent({ ticked, tick, contact }) {
   return <>
-    <small>Your workspace</small><h1>Sign in to Orma</h1>
-    {problems[query.get("signin")] && <p className="error" role="alert">{problems[query.get("signin")]}</p>}
-    <p>This is a student project, open to invited testers. <strong>Please try it with made-up messages only.</strong></p>
-    <a className="primary" href={"/auth/google" + (invite ? "?" + new URLSearchParams({ invite }) : "")}>Continue with Google{lastLogin() === "google" && <span className="last-method">Last used</span>}<ArrowRight/></a>
-    <Policies/>
-    <article><h2>Just looking?</h2><p>Try the demo with a sample business. Nothing you do there is saved.</p>
-      <button type="button" className="outline" onClick={openDemo}>Open the demo<ArrowRight/></button></article>
+    <ul className="notice">
+      <li>Orma saves your email, customers and promises. AI services read what you add to find them.</li>
+      <li>You can use your real work, but change customer names. Never add health, bank or ID details.</li>
+      <li>You can delete everything at any time in Settings.</li>
+    </ul>
+    <Documents contact={contact}/>
+    <label className="check"><input type="checkbox" checked={ticked} onChange={event => tick(event.target.checked)}/> I agree to the Terms and Privacy Policy. I’m allowed to use the messages I add, and I’ll remove details Orma doesn’t need.</label>
   </>;
 }
 
+// Google handles both, so the two pages differ only in what they say and in asking new people to agree.
+function SignIn({ joining, go, openDemo }) {
+  const [ticked, tick] = useState(false);
+  const invite = query.get("invite");
+  const problem = problems[query.get("signin")];
+  const google = "/auth/google?" + new URLSearchParams({ ...(invite ? { invite } : {}), ...(joining && ticked ? { agreed: noticeVersion } : {}) });
+  return <>
+    <h1>{joining ? "Create your Orma account" : "Welcome back"}</h1>
+    {problem && <p className="error" role="alert">{problem}</p>}
+    <p>{joining ? "Orma is a student project in testing. You need an invite link to join." : "Sign in to see your customers and promises."}</p>
+    {joining ? <><Consent ticked={ticked} tick={tick}/>
+      <button type="button" className="primary" disabled={!ticked} onClick={() => location.assign(google)}>Sign up with Google<ArrowRight/></button></>
+      : <a className="primary" href={google}>Sign in with Google{lastLogin() === "google" && <span className="last-method">Last used</span>}<ArrowRight/></a>}
+    <p className="policies">{joining ? "Already have an account? " : "New to Orma? "}<button type="button" onClick={() => go(joining ? "Login" : "Register")}>{joining ? "Sign in" : "Create an account"}</button></p>
+    {joining && <article><h2>Just looking?</h2><p>Try the demo with a sample business. Nothing you do there is saved.</p>
+      <button type="button" className="outline" onClick={openDemo}>Open the demo<ArrowRight/></button></article>}
+  </>;
+}
+
+// Only for someone who signed in without agreeing on the sign-up page, or when the notice has changed.
 function Agree({ me, done }) {
   const [ticked, tick] = useState(false);
   const [error, setError] = useState("");
   return <main><div className="narrow"><span className="brand"><Elephant/>Orma</span>
-    <h1>Before you start</h1><NoticeList contact={me.contact}/>
-    <label className="check"><input type="checkbox" checked={ticked} onChange={event => tick(event.target.checked)}/> I’m allowed to use the messages I add here, and I’ll remove details Orma doesn’t need.</label>
-    <button type="button" className="primary" disabled={!ticked} onClick={() => call("/api/agree", { noticeVersion: me.noticeVersion }).then(done, problem => setError(problem.message))}>Agree and continue</button>
+    <h1>Before you start</h1><Consent ticked={ticked} tick={tick} contact={me.contact}/>
+    <button type="button" className="primary" disabled={!ticked} onClick={() => call("/api/agree", { noticeVersion }).then(done, problem => setError(problem.message))}>Agree and continue</button>
     {error && <p className="error" role="alert">{error}</p>}
   </div></main>;
 }
@@ -234,10 +255,6 @@ function Home() {
   const today = previewDate || actual;
   const rows = livePriorities(saved, today);
   const attention = new Set(rows.filter(row => row.rank < 4).map(row => row.id));
-  const dueToday=rows.filter(row=>["Today","Overdue","Follow up"].includes(row.label)).length;
-  const overdue=rows.filter(row=>row.label==="Overdue").length;
-  const waiting=rows.filter(row=>["Waiting","On hold"].includes(row.label)).length;
-  const pending=rows.filter(row=>["Upcoming","No date","Quiet"].includes(row.label)).length;
   const week = [{ tasks: saved.promises.filter(promise => promise.due_at).map(promise => [promise.promise_text, isoDay(promise.due_at), promise.owed_by === "customer", false, isOpen(promise) ? null : promise.status]) }];
   function paste(event) {
     if (event.target.value.trim()) return;
@@ -256,9 +273,7 @@ function Home() {
     {guide && <Guide industry={industries.find(item => item.name === saved.business?.industry) ?? industries[0]} close={() => setGuide(false)}/>}
     <div className="home-actions">
     <Brief rows={rows} open={id => go(`#customer/${id}`)}/>
-    <div className="relationship-overview">{[[dueToday, overdue ? "Due today ("+overdue+" overdue)" : "Due today"], [waiting, "Waiting"],
-      [pending, "Pending"]].map(([count, label]) =>
-      <div key={label}><CountRing key={count} count={count}/><span>{label}</span></div>)}</div>
+    <OverviewCounts rows={rows}/>
     {!saved.customers.length && !rows.length && <article className="first-note">
       <Elephant/><h2>What happened with your customer?</h2>
       <p>Include their name and what changed. If someone promised to do something, add who and when. You can share both in one message.</p>
@@ -989,6 +1004,10 @@ function SharedPage({ token }) {
     <Hint>{page.business} wrote what is on this page, using Orma, a student project in testing. What you send is saved for them until they delete it, or 31 January 2027 at the latest. Phone numbers and emails are hidden. Never share passwords, codes, or bank, ID or health details here.</Hint></>);
 }
 
+function demoStarted(){
+  fetch("/api/demo-start",{method:"POST",keepalive:true}).catch(()=>{});
+}
+
 function Root() {
   // undefined while checking, null when signed out.
   const [me, setMe] = useState(undefined);
@@ -1006,7 +1025,7 @@ function Root() {
   useEffect(() => { check(); }, []);
   if (error) return <main><div className="narrow"><span className="brand"><Elephant/>Orma</span><p className="error" role="alert">{error}</p><button className="primary" onClick={check}>Try again</button></div></main>;
   if (me === undefined) return <p role="status" className="narrow">Loading…</p>;
-  if (me === null) return <Site.Provider value={{ SignIn, Policies, startPage: query.has("signin") ? "Login" : "Welcome" }}><App/></Site.Provider>;
+  if (me === null) return <Site.Provider value={{ SignIn, Policies, demoStarted, startPage: query.has("signin") ? "Login" : "Welcome" }}><App/></Site.Provider>;
   return <MotionConfig reducedMotion="user">{me.agreed ? <Workspace me={me} signedOut={() => setMe(null)}/> : <Agree me={me} done={check}/>}</MotionConfig>;
 }
 const shared = /^\/p\/([\w-]{32})$/.exec(location.pathname);

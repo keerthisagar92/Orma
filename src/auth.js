@@ -1,9 +1,10 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { noticeVersion } from './notice.js';
 
 const hash = value => createHash('sha256').update(value).digest('base64url');
 const sessionDays = 30;
 
-export const noticeVersion = '2026-12-25-learning';
+export { noticeVersion };
 
 export function readCookies(request) {
   return Object.fromEntries((request.headers.cookie ?? '').split(';').map(part => part.trim().split('=')));
@@ -14,9 +15,15 @@ export function createAuth(pool, { clientId, clientSecret, baseUrl, inviteCode, 
   const secure = baseUrl.startsWith('https:') ? '; Secure' : '';
   const cookie = (name, value, maxAge) => `${name}=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${secure}`;
 
+  // Returns whether this was new: false when they had already agreed to this notice.
+  const agree = async userId => (await pool.query(
+    `UPDATE orma_users SET agreed_at = now(), notice_version = $2
+     WHERE id = $1 AND (agreed_at IS NULL OR notice_version IS DISTINCT FROM $2)`, [userId, noticeVersion])).rowCount > 0;
+
   return {
     clearSession: cookie('orma_session', '', 0),
-    start(invite) {
+    // agreed is the version of the notice the person ticked on the sign-up page, if any.
+    start(invite, agreed) {
       const state = randomBytes(24).toString('base64url');
       const verifier = randomBytes(48).toString('base64url');
       const url = new URL('https://accounts.google.com/o/oauth2/v2/auth');
@@ -24,13 +31,13 @@ export function createAuth(pool, { clientId, clientSecret, baseUrl, inviteCode, 
         client_id: clientId, redirect_uri: redirectUri, response_type: 'code', scope: 'openid email',
         state, code_challenge: hash(verifier), code_challenge_method: 'S256', prompt: 'select_account',
       });
-      return { location: url.href, cookie: cookie('orma_login', `${state}.${verifier}.${hash(invite)}`, 600) };
+      return { location: url.href, cookie: cookie('orma_login', `${state}.${verifier}.${hash(invite)}.${agreed === noticeVersion ? 'agreed' : ''}`, 600) };
     },
     // Returns the cookies for a new session, null when the sign-in cannot be trusted,
     // or why a new person cannot join: no invite link, or Orma is full.
     async finish(request) {
       const query = new URL(request.url, baseUrl).searchParams;
-      const [state, verifier, invite] = (readCookies(request).orma_login ?? '').split('.');
+      const [state, verifier, invite, ticked] = (readCookies(request).orma_login ?? '').split('.');
       if (!state || !verifier || query.get('state') !== state || !query.get('code')) return null;
       const response = await fetch('https://oauth2.googleapis.com/token', {
         method: 'POST',
@@ -60,12 +67,13 @@ export function createAuth(pool, { clientId, clientSecret, baseUrl, inviteCode, 
            RETURNING id, (xmax = 0) AS is_new`, [randomUUID(), claims.sub, claims.email, maxPeople])).rows[0];
         if (!user) return { refused: 'full' };
       }
+      const agreed = ticked === 'agreed' && await agree(user.id);
       const token = randomBytes(32).toString('base64url');
       await pool.query('DELETE FROM orma_sessions WHERE expires_at < now()');
       await pool.query(
         `INSERT INTO orma_sessions (token_hash, user_id, expires_at) VALUES ($1, $2, now() + make_interval(days => $3))`,
         [hash(token), user.id, sessionDays]);
-      return { user, cookies: [cookie('orma_session', token, sessionDays * 86_400), cookie('orma_login', '', 0)] };
+      return { user, agreed, cookies: [cookie('orma_session', token, sessionDays * 86_400), cookie('orma_login', '', 0)] };
     },
     async currentUser(request) {
       const token = readCookies(request).orma_session;
@@ -75,8 +83,7 @@ export function createAuth(pool, { clientId, clientSecret, baseUrl, inviteCode, 
          FROM orma_sessions s JOIN orma_users u ON u.id = s.user_id
          WHERE s.token_hash = $1 AND s.expires_at > now()`, [hash(token), noticeVersion])).rows[0] ?? null;
     },
-    agree: userId => pool.query(
-      'UPDATE orma_users SET agreed_at = now(), notice_version = $2 WHERE id = $1', [userId, noticeVersion]),
+    agree,
     welcome: userId => pool.query('UPDATE orma_users SET welcomed_at = coalesce(welcomed_at, now()) WHERE id = $1', [userId]),
     signOut: request => pool.query(
       'DELETE FROM orma_sessions WHERE token_hash = $1', [hash(readCookies(request).orma_session ?? '')]),
