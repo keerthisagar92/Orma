@@ -15,7 +15,7 @@ const assert=require('node:assert/strict');
  await click('Quick guide');
  await click('Skip guide');
  await click('Quick guide');
- await click('Pause'); await click('Play'); for(let i=0;i<7;i++) await click('Next');
+ await click('Pause'); await click('Play'); for(let i=0;i<5;i++) await click('Next');
  await click('Finish');
  await click('Create account');
  await p.getByRole('button',{name:/Continue with Google/}).click();
@@ -24,10 +24,13 @@ const assert=require('node:assert/strict');
  assert.equal(await p.locator('.days b').count(),7);
  await fits();
 
+ assert.equal(await p.getByText('Quick guide',{exact:true}).count(),0);
+ await click('Settings');
  await click('Quick guide');
  await click('Next');
  await click('Back');
  await click('Skip guide');
+ await click('Home');
  await p.getByLabel('Update or question').fill('What is on hold?');
  await p.getByRole('button',{name:'Ask question'}).click();
  await p.locator('.exchange').getByText(/Call Meera/).waitFor();
@@ -67,7 +70,7 @@ const assert=require('node:assert/strict');
  await click('Save note');
  await p.waitForSelector('.note-saved');
  await fits();
- for(const name of ['Deals','Customers','Memory','Home']){
+ for(const name of ['Commitments','Customers','Settings','Home']){
  await p.locator('nav').getByText(name,{exact:true}).click();
  await fits();
  }

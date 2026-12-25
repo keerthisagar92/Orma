@@ -38,6 +38,16 @@ test('a quiet deal needs the owner and is never closed by silence', () => {
   assert.equal(status({ last_activity: '2025-12-01T06:00:00Z' }, { promises: [theirs] }), 'waiting');
 });
 
+test('a promise with no date does not hide a quiet deal', () => {
+  const old = { ...deal, last_activity: '2026-12-15T06:00:00Z' };
+  const check = (promise, change) => dealStatus({ ...old, ...change }, { promises: [{ ...theirs, due_at: null, ...promise }], steps: [], details: [], now });
+  assert.equal(check().status, 'needs_you');
+  assert.match(check().why, /No news for 10 days.*“Pay” has no date/);
+  assert.equal(check({ owed_by: 'owner' }).status, 'needs_you');
+  assert.equal(check({}, { last_activity: '2026-12-24T06:00:00Z' }).status, 'waiting');
+  assert.equal(dealStatus(old, { promises: [{ ...theirs, due_at: null }, { ...theirs, id: 'q' }], steps: [], details: [], now }).status, 'waiting');
+});
+
 test('matches a customer with or without the company, and reports two matches', () => {
   const priya = { id: 1, name: 'Priya', company: null };
   const sunrise = { id: 2, name: 'Priya', company: 'Sunrise' };
@@ -58,4 +68,15 @@ test('warns when a promise is due after, or just before, a date that matters', (
   assert.match(dateWarnings(due('2027-01-19'), wedding, now)[0], /only 1 day before/);
   assert.deepEqual(dateWarnings(due('2027-01-10'), wedding, now), []);
   assert.deepEqual(dateWarnings(due('2027-01-22'), [{ ...wedding[0], date: '2026-12-01' }], now), []);
+});
+
+test('a customer promise that waits for the owner does not make the deal wait for the customer', () => {
+  const deal = { id: 'd', outcome: null, last_activity: new Date('2026-12-25T10:00:00+05:30') };
+  const promises = [
+    { id: 'quote', status: 'open', owed_by: 'owner', promise_text: 'Send the quote', due_at: new Date('2026-12-29T09:00:00+05:30') },
+    { id: 'budget', status: 'open', owed_by: 'customer', promise_text: 'Confirm the budget', due_at: new Date('2026-12-30T09:00:00+05:30'), after_id: 'quote', after_status: 'open' },
+  ];
+  const result = dealStatus(deal, { promises, steps: [], details: [], now: new Date('2026-12-25T12:00:00+05:30') });
+  assert.equal(result.status, 'talking');
+  assert.match(result.why, /You promised the next step/);
 });

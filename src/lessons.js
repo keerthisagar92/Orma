@@ -19,6 +19,9 @@ const scripts = [
 export const answerLanguage = question => scripts.find(([script]) => script.test(question))?.[1]
   ?? 'English, or the question’s own language if it is clearly another one typed in English letters. Use English letters only.';
 
+const speechCodes = { Malayalam: 'ml-IN', Tamil: 'ta-IN', Telugu: 'te-IN', Kannada: 'kn-IN', Hindi: 'hi-IN' };
+export const speechLanguage = text => speechCodes[scripts.find(([script]) => script.test(text))?.[1]] ?? 'en-IN';
+
 const isLatin = text => /^[\p{Script=Latin}\p{Script=Common}]+$/u.test(text);
 
 // Indian languages change a name's last letter inside a sentence: “രാഹുൽ” becomes “രാഹുലിന്”.
@@ -43,12 +46,30 @@ export function findCorrections(suggested, saved, english) {
     ['time', english.dateText ?? saved.dateText, suggested.due_time, saved.dueTime],
     ['amount', english.priceWords ?? saved.priceWords, suggested.price_text, saved.priceText],
     ['who', english.action ?? saved.text, suggested.owed_by, saved.owedBy],
+    ['wording', suggested.text, suggested.text, saved.text],
   ].filter(([, phrase, before, chosen]) => phrase && chosen && (before ?? null) !== chosen)
     .map(([kind, phrase, , chosen]) => ({ kind, phrase, chosen }));
 }
 
+// True when the owner saved the promise exactly as Orma suggested it.
+export const isUnchanged = (suggested, saved) => Boolean(suggested) && [
+  [suggested.text, saved.text], [suggested.owed_by, saved.owedBy], [suggested.due_date, saved.dueDate],
+  [suggested.due_time, saved.dueTime], [suggested.price_text, saved.priceText],
+].every(([before, after]) => (before || null) === (after || null));
+
+// Habits that need judging by meaning, so the Reader gets the owner's own examples. One example is never a habit.
+export function findHabits(rows) {
+  const of = kind => { const own = rows.filter(row => row.kind === kind).slice(0, 8); return own.length > 1 ? own : []; };
+  return {
+    // times: the same words left out twice are two examples.
+    removed: [...Map.groupBy(of('removed'), row => row.phrase)].map(([text, same]) => ({ text, times: same.length })),
+    missed: of('missed').map(row => row.phrase),
+    wording: of('wording').map(row => ({ from: row.phrase, to: row.chosen })),
+  };
+}
+
 // Phrases corrected so far, so the AI words the same thing the same way next time.
-export const correctedPhrases = rows => [...new Set(rows.filter(row => row.kind !== 'who').map(row => phraseKey(row.kind, row.phrase)))].filter(Boolean).slice(0, 30);
+export const correctedPhrases = rows => [...new Set(rows.filter(row => ['date', 'time', 'amount'].includes(row.kind)).map(row => phraseKey(row.kind, row.phrase)))].filter(Boolean).slice(0, 30);
 
 const weekday = day => new Date(`${day}T00:00:00Z`).toLocaleDateString('en-GB', { timeZone: 'UTC', weekday: 'long' });
 
@@ -56,6 +77,7 @@ const weekday = day => new Date(`${day}T00:00:00Z`).toLocaleDateString('en-GB', 
 export function findLessons(rows) {
   const groups = new Map();
   for (const row of rows) {
+    if (['removed', 'missed', 'wording'].includes(row.kind)) continue; // See findHabits.
     const key = row.kind === 'who' ? '' : phraseKey(row.kind, row.phrase);
     if (row.kind !== 'who' && !key) continue;
     const id = `${row.kind}:${key}`;

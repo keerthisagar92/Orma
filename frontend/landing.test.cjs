@@ -16,14 +16,22 @@ await page.waitForFunction(()=>Number(document.querySelector('#how-it-works').st
 await page.evaluate(()=>window.scrollBy(0,-innerHeight/2));
 await page.waitForFunction(()=>Number(document.querySelector('#how-it-works').style.getPropertyValue('--cover'))<.05);
 await page.evaluate(()=>window.scrollBy(0,innerHeight));
-for(const name of ['Move to Monday','Mark received']){
+for(const name of ['Give them two more days','Customer confirms 50 guests']){
   const button=page.getByRole('button',{name,exact:true});
   await button.waitFor();
   await page.waitForTimeout(350);
   const box=await button.boundingBox();
   await page.mouse.click(box.x+box.width/2,box.y+box.height/2);
 }
-await page.getByText("Try again",{exact:true}).waitFor();
+await page.getByText(/The customer confirmed 50 guests/).waitFor();
+await page.evaluate(()=>window.scrollBy(0,innerHeight));
+await click('6 pm');
+await click('Use 6 pm again');
+await page.getByText(/You chose 6 pm/).waitFor();
+await click('Reset example');
+await click('7 pm');
+await click('Use 7 pm again');
+await page.getByText(/You chose 7 pm/).waitFor();
 await fits();
 await page.evaluate(()=>scrollTo(0,document.body.scrollHeight));
 await click('Get started');await click('Privacy Policy');await click('Terms');

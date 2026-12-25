@@ -35,3 +35,71 @@ aside button { white-space: nowrap; }
 .shared-promise { border-top: 1px solid var(--line); padding: 12px 0; }
 .shared-promise .outline { margin-bottom: 8px; }
 .shared article strong { overflow-wrap: anywhere; }
+.found-short { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.found-short p { margin: 0; overflow-wrap: anywhere; }
+.scope label { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 6px 0; }
+.scope label span { overflow-wrap: anywhere; }
+.scope label select { width: auto; margin: 0; }
+.scope h3 { margin: 14px 0 4px; font-size: 14px; }
+/* Owner workspace */
+.live-sidebar nav button{flex:1;min-width:0}
+.live-sidebar p{overflow-wrap:anywhere}
+.live-work .tour{position:static;max-width:510px;margin-inline:auto}
+.guide-layout{display:grid;align-items:start;gap:24px;grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+.home-actions{min-width:0}
+.first-note{background:#e9f1e2;border:0;padding:clamp(18px,3vw,32px);border-radius:24px}
+.first-note h2{margin:10px 0}
+.preferences button{background:transparent;width:100%;justify-content:space-between;text-align:left}
+.preferences button+button{border-top:1px solid var(--line)}
+.preferences label{display:block;margin:12px 0}
+.preferences select{display:block;width:100%}
+.live-work button:disabled{cursor:default}
+.live-work .content{overflow-wrap:anywhere}
+.live-work .content>p[role=status]{padding:22px;background:#eaf1e5;border-radius:16px}
+.orma-chat header select{background:#2b5648;color:white;border:1px solid #ffffff50;border-radius:12px;padding:6px 4px;font-size:12px;width:auto;max-width:116px;margin:0 0 0 auto}
+.orma-chat header select option{background:white;color:#183e32}
+.orma-chat header button{margin-left:0}
+.orma-chat .read-out{display:flex;font-size:12px;color:#26614c;gap:6px;margin-top:2px;padding:8px}
+.read-out svg{width:15px;height:15px}
+.voice-progress{color:#eefae8;background:#204738;padding:12px 16px}
+.live-work+.voice-progress{position:fixed;z-index:21;bottom:100px;right:20px;max-width:min(420px,calc(100vw - 40px));border-radius:16px;box-shadow:0 6px 24px #153e3433}
+.voice-progress>div,.voice-progress span{display:flex;align-items:center;gap:5px}
+.voice-progress strong{font-size:13px;margin-right:auto}
+.voice-progress span{height:28px;gap:3px}
+.voice-progress i{display:block;width:3px;background:#f1cc8b;border-radius:8px}
+.voice-progress small{display:block;color:#f6f5ed;text-transform:none;font-size:11px;letter-spacing:normal;margin-top:4px}
+.voice-progress button,.orma-chat .voice-progress button{background:#ffffff18;color:white;font-size:12px;padding:8px;min-height:34px}
+@media(max-width:1100px){.guide-layout{grid-template-columns:minmax(0,1fr);gap:4px}}
+@media(max-width:600px){
+.live-sidebar nav button{font-size:11px;padding:7px 2px}
+.live-sidebar nav button:nth-child(2){flex:1.35}
+.live-work .content{padding-top:18px}
+.orma-chat header{padding:8px;gap:4px;font-size:14px}
+.orma-chat header svg.elephant{width:32px}
+.orma-chat header select{max-width:105px}
+.voice-progress{padding:9px}
+}
+@media(prefers-reduced-motion:no-preference){
+.live-work .content,.chat-log .exchange,.voice-progress{animation:appear .23s ease-out}
+.live-work .content>p[role=status]{animation:softPulse 1.5s ease-in-out infinite alternate}
+[data-mood] .elephant-eyes{transform-origin:50px 42px;animation:blink 6s infinite}
+[data-mood=idle] .elephant{animation:breathe 5s ease-in-out infinite}
+[data-mood=listening] .ear{transform-origin:35px 35px;animation:wave .9s ease-in-out infinite}
+[data-mood=thinking] .elephant{animation:tilt 1.1s ease-in-out infinite alternate}
+[data-mood=speaking] .trunk{transform-origin:50px 54px;animation:wave .55s ease-in-out infinite}
+[data-mood=saved] .elephant{animation:nod .62s ease-out}
+@keyframes softPulse{to{opacity:.65}}
+@keyframes blink{0%,91%,95%,100%{transform:scaleY(1)}93%{transform:scaleY(.08)}}
+@keyframes breathe{50%{transform:translateY(-1px) scale(1.035)}}
+@keyframes tilt{to{transform:rotate(-10deg)}}
+@keyframes nod{40%{transform:translateY(4px) scaleY(.88)}70%{transform:translateY(-2px)}}
+}
+
+.live-work:has(.guide-layout)~.toast-wrap{inset:12px 10px auto;justify-items:end}
+.live-work:has(.guide-layout)~.toast-wrap .toast{width:auto;max-width:95%;padding:10px 14px}
+.live-work:has(+.orma-chat)~.toast-wrap,.live-work~.orma-chat~.toast-wrap{inset:12px 10px auto}
+@media(prefers-reduced-motion:no-preference){
+[data-mood=curious] .elephant{transform:rotate(9deg);transition:transform .3s}
+.live-work .results [role=status]:not(:empty){animation:appear .22s ease-out}
+}
+.live-work .content .plan-note { margin: 0 0 16px; padding: 12px 16px; border: 1px solid #d9e2d4; border-radius: 12px; background: #f4f7f0; color: #33463d; font-size: 14px; }

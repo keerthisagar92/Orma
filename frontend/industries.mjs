@@ -73,6 +73,7 @@ export function workspace(industry, today){
   const day=n=>new Date(Date.parse(today)+n*86400000).toISOString().slice(0,10);
   const first=d.people[0].split(" ")[0];
   const records=d.people.map((name,i)=>({
+    company:i<2?"Willow House":i===2?"Hillview Group":"",
     name, job:d.jobs[i],price:String(d.prices[i]), note:d.notes[i]||"",question:i?"":d.question,
     tasks:[[d.actions[i],day([0,0,3,4][i]),false,true],...(i?[]:[
       [d.waiting,day(1),true,true],["Call "+first,day(4),false,false,null,d.waiting]

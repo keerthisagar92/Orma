@@ -3,7 +3,7 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto';
 const hash = value => createHash('sha256').update(value).digest('base64url');
 const sessionDays = 30;
 
-export const noticeVersion = '2026-12-25-sharing';
+export const noticeVersion = '2026-12-25-learning';
 
 export function readCookies(request) {
   return Object.fromEntries((request.headers.cookie ?? '').split(';').map(part => part.trim().split('=')));
@@ -71,12 +71,13 @@ export function createAuth(pool, { clientId, clientSecret, baseUrl, inviteCode, 
       const token = readCookies(request).orma_session;
       if (!token) return null;
       return (await pool.query(
-        `SELECT u.id, u.email, u.agreed_at IS NOT NULL AND u.notice_version = $2 AS agreed
+        `SELECT u.id, u.email, u.welcomed_at IS NOT NULL AS welcomed, u.daily_email, u.agreed_at IS NOT NULL AND u.notice_version = $2 AS agreed
          FROM orma_sessions s JOIN orma_users u ON u.id = s.user_id
          WHERE s.token_hash = $1 AND s.expires_at > now()`, [hash(token), noticeVersion])).rows[0] ?? null;
     },
     agree: userId => pool.query(
       'UPDATE orma_users SET agreed_at = now(), notice_version = $2 WHERE id = $1', [userId, noticeVersion]),
+    welcome: userId => pool.query('UPDATE orma_users SET welcomed_at = coalesce(welcomed_at, now()) WHERE id = $1', [userId]),
     signOut: request => pool.query(
       'DELETE FROM orma_sessions WHERE token_hash = $1', [hash(readCookies(request).orma_session ?? '')]),
   };

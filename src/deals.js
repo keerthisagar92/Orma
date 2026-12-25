@@ -43,11 +43,14 @@ export function dealStatus(deal, { promises, steps, details, messages = [], now 
   const question = details.find(detail => detail.kind === 'question' && detail.deal_id === deal.id && !detail.resolved_at);
   if (question) return { status: 'needs_you', why: `They are waiting for your answer: “${question.text}”.` };
   const quietFor = Math.floor((now - new Date(deal.last_activity)) / oneDay);
-  if (!open.length && quietFor >= quietDays) {
-    return { status: 'needs_you', why: `No news for ${quietFor} days and nothing is planned. Check in with them.` };
+  // A promise with no date never comes due by itself, so it cannot hide a quiet deal.
+  if (quietFor >= quietDays && !open.some(promise => promise.due_at)) {
+    return { status: 'needs_you', why: open.length
+      ? `No news for ${quietFor} days, and “${open[0].promise_text}” has no date. ${open[0].owed_by === 'owner' ? 'Do it, or set a date.' : 'Check in with them, or set a date.'}`
+      : `No news for ${quietFor} days and nothing is planned. Check in with them.` };
   }
   if (deal.outcome === 'accepted') return { status: 'in_progress', why: 'They said yes, and you confirmed it.' };
-  const theirs = open.find(promise => promise.owed_by === 'customer');
+  const theirs = open.find(promise => promise.owed_by === 'customer' && !isOpen({ status: promise.after_status }));
   if (theirs) return { status: 'waiting', why: checking ?? `They still have to do this: “${theirs.promise_text}”.` };
   return { status: 'talking', why: open.length ? 'You promised the next step. They have not said yes yet.' : 'Nothing is agreed yet.' };
 }

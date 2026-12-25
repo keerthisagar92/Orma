@@ -4,9 +4,10 @@ import { PgBoss } from 'pg-boss';
 import { dateWarnings, dealStatus, isOpen, matchCustomers, nextPromise } from './deals.js';
 
 const queueName = 'promise-due';
+const emailQueue = 'morning-email';
 const oneDay = 24 * 60 * 60 * 1000;
 const replyWait = 2 * oneDay;
-const maxUnanswered = 2;
+const maxUnanswered = 3;
 
 const schema = `
 CREATE TABLE IF NOT EXISTS orma_promises (
@@ -70,6 +71,18 @@ CREATE TABLE IF NOT EXISTS orma_ai_usage (
   calls int NOT NULL,
   PRIMARY KEY (user_id, day)
 );
+
+-- Replies read aloud, counted apart from reading and answering so neither uses up the other.
+ALTER TABLE orma_ai_usage ADD COLUMN IF NOT EXISTS spoken int NOT NULL DEFAULT 0;
+-- What the free plan counts: updates read and voice notes heard. Made-up examples are left out.
+ALTER TABLE orma_ai_usage ADD COLUMN IF NOT EXISTS updates int NOT NULL DEFAULT 0;
+ALTER TABLE orma_ai_usage ADD COLUMN IF NOT EXISTS voice_notes int NOT NULL DEFAULT 0;
+-- Set once the owner has finished or skipped the first setup, so it is not shown again on another device.
+ALTER TABLE orma_users ADD COLUMN IF NOT EXISTS welcomed_at timestamptz;
+-- The morning email: on or off, the last day it was handled, and the secret in its stop link.
+ALTER TABLE orma_users ADD COLUMN IF NOT EXISTS daily_email boolean NOT NULL DEFAULT true;
+ALTER TABLE orma_users ADD COLUMN IF NOT EXISTS emailed_on date;
+ALTER TABLE orma_users ADD COLUMN IF NOT EXISTS email_token text UNIQUE;
 
 ALTER TABLE orma_promises ADD COLUMN IF NOT EXISTS user_id uuid REFERENCES orma_users(id) ON DELETE CASCADE;
 ALTER TABLE orma_promises ADD COLUMN IF NOT EXISTS due_time time;
@@ -158,6 +171,31 @@ CREATE TABLE IF NOT EXISTS orma_corrections (
   created_at timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS orma_corrections_user ON orma_corrections (user_id);
+ALTER TABLE orma_corrections DROP CONSTRAINT IF EXISTS orma_corrections_kind_check;
+ALTER TABLE orma_corrections ADD CONSTRAINT orma_corrections_kind_check
+  CHECK (kind IN ('date', 'time', 'amount', 'who', 'wording', 'removed', 'missed', 'name', 'deal'));
+-- Set when the words are about one customer, so deleting the customer deletes them too.
+ALTER TABLE orma_corrections ADD COLUMN IF NOT EXISTS customer_id uuid REFERENCES orma_customers(id) ON DELETE CASCADE;
+
+-- Whether each promise Orma suggested was saved without changes. No text.
+CREATE TABLE IF NOT EXISTS orma_reviews (
+  id uuid PRIMARY KEY,
+  user_id uuid NOT NULL REFERENCES orma_users(id) ON DELETE CASCADE,
+  unchanged boolean NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS orma_reviews_user ON orma_reviews (user_id, created_at);
+-- Drafts the owner reworded before sending, with the customer's name taken out. Used to write in the owner's style.
+CREATE TABLE IF NOT EXISTS orma_sent (
+  id uuid PRIMARY KEY,
+  user_id uuid NOT NULL REFERENCES orma_users(id) ON DELETE CASCADE,
+  customer_id uuid NOT NULL REFERENCES orma_customers(id) ON DELETE CASCADE,
+  language text,
+  draft text NOT NULL,
+  sent text NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS orma_sent_user ON orma_sent (user_id, created_at);
 
 -- after_id: the promise that has to be kept before this one can go ahead.
 ALTER TABLE orma_promises ADD COLUMN IF NOT EXISTS after_id uuid REFERENCES orma_promises(id) ON DELETE SET NULL;
@@ -165,6 +203,9 @@ ALTER TABLE orma_promises ADD COLUMN IF NOT EXISTS is_shared boolean NOT NULL DE
 ALTER TABLE orma_customers ADD COLUMN IF NOT EXISTS note text;
 ALTER TABLE orma_customers ADD COLUMN IF NOT EXISTS drafts_paused boolean NOT NULL DEFAULT false;
 ALTER TABLE orma_details ADD COLUMN IF NOT EXISTS reply text;
+-- learn: whether Orma may use this reply to draft others. draft: the suggested reply to an open question.
+ALTER TABLE orma_details ADD COLUMN IF NOT EXISTS learn boolean NOT NULL DEFAULT true;
+ALTER TABLE orma_details ADD COLUMN IF NOT EXISTS draft jsonb;
 CREATE INDEX IF NOT EXISTS orma_promises_after ON orma_promises (after_id);
 
 CREATE TABLE IF NOT EXISTS orma_business (
@@ -208,6 +249,17 @@ CREATE TABLE IF NOT EXISTS orma_share_messages (
 );
 CREATE INDEX IF NOT EXISTS orma_share_messages_share ON orma_share_messages (share_id);
 
+-- What is part of the work. One row per change, so the newest row is the state now and the older ones are the story.
+CREATE TABLE IF NOT EXISTS orma_scope (
+  id uuid PRIMARY KEY,
+  deal_id uuid NOT NULL REFERENCES orma_deals(id) ON DELETE CASCADE,
+  item text NOT NULL,
+  state text NOT NULL CHECK (state IN ('included', 'on_hold', 'dropped')),
+  quote text,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS orma_scope_deal ON orma_scope (deal_id, created_at);
+
 -- Owner data is read and written as orma_app, which only ever sees the current owner's rows.
 -- Row security also keeps these tables out of Supabase's public data API.
 DO $$ BEGIN
@@ -216,9 +268,10 @@ END $$;
 GRANT orma_app TO CURRENT_USER;
 GRANT USAGE ON SCHEMA public TO orma_app;
 GRANT SELECT, INSERT, UPDATE, DELETE ON orma_promises, orma_next_steps, orma_events, orma_corrections,
-  orma_customers, orma_deals, orma_deal_events, orma_details, orma_business, orma_answers, orma_shares, orma_share_messages TO orma_app;
+  orma_customers, orma_deals, orma_deal_events, orma_details, orma_business, orma_answers, orma_shares, orma_share_messages, orma_reviews, orma_sent, orma_scope TO orma_app;
 -- Kept apart from people, so deleting an account does not lower the day's total.
 CREATE TABLE IF NOT EXISTS orma_ai_days (day date PRIMARY KEY, calls int NOT NULL);
+ALTER TABLE orma_ai_days ADD COLUMN IF NOT EXISTS spoken int NOT NULL DEFAULT 0;
 ALTER TABLE orma_ai_days ENABLE ROW LEVEL SECURITY;
 ALTER TABLE orma_users ENABLE ROW LEVEL SECURITY;
 ALTER TABLE orma_sessions ENABLE ROW LEVEL SECURITY;
@@ -259,6 +312,18 @@ ALTER TABLE orma_business ENABLE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS own_rows ON orma_business;
 CREATE POLICY own_rows ON orma_business TO orma_app
   USING (user_id = nullif(current_setting('orma.user_id', true), '')::uuid);
+ALTER TABLE orma_reviews ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS own_rows ON orma_reviews;
+CREATE POLICY own_rows ON orma_reviews TO orma_app
+  USING (user_id = nullif(current_setting('orma.user_id', true), '')::uuid);
+ALTER TABLE orma_sent ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS own_rows ON orma_sent;
+CREATE POLICY own_rows ON orma_sent TO orma_app
+  USING (user_id = nullif(current_setting('orma.user_id', true), '')::uuid);
+ALTER TABLE orma_scope ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS own_rows ON orma_scope;
+CREATE POLICY own_rows ON orma_scope TO orma_app
+  USING (EXISTS (SELECT 1 FROM orma_deals d WHERE d.id = deal_id));
 ALTER TABLE orma_answers ENABLE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS own_rows ON orma_answers;
 CREATE POLICY own_rows ON orma_answers TO orma_app
@@ -277,7 +342,7 @@ function nextAction(promise) {
   if (promise.unanswered_followups >= maxUnanswered) {
     return {
       actionText: 'Decide whether to follow up again, wait or close this.',
-      reason: 'Two messages had no reply, so Orma will not draft another.',
+      reason: 'Three messages had no reply, so Orma will not draft another.',
     };
   }
   if (promise.owed_by === 'customer') {
@@ -304,6 +369,8 @@ function allowedActions(promise, recheck) {
   if (promise.unanswered_followups >= maxUnanswered) return ['ask_owner'];
   if (promise.owed_by === 'owner') return ['ask_owner', 'suggest_new_date'];
   if (promise.owed_by === 'customer') {
+    // The last message always gets a draft. The owner still decides whether to send it.
+    if (promise.unanswered_followups === maxUnanswered - 1) return ['follow_up', 'suggest_new_date'];
     return ['follow_up', 'suggest_new_date', 'ask_owner', ...(recheck ? [] : ['wait'])];
   }
   return ['ask_owner'];
@@ -352,6 +419,7 @@ export async function decideNextStep(promise, recheck, openai, now = new Date())
         'wait: only when the promise or date words show the customer needs until later today or is waiting for something that has not happened.',
         'suggest_new_date: only when certainty is tentative. The message asks the customer which new date suits them and does not propose one.',
         'If messages_without_reply is 1, a message was already sent and had no reply, so write a gentle second reminder.',
+        ...(promise.unanswered_followups === maxUnanswered - 1 ? ['Two messages already had no reply. This is the third and last message, and it is always written. Prefer follow_up. Unlike the earlier reminders, make it easy to answer in one word: ask whether they want to go ahead, need more time, or want to leave it for now, and say any answer is fine. Do not mention earlier messages, count them, blame, or create urgency.'] : []),
         'ask_owner: when the owner owes the promise and simply needs to do it, or when the details are too unclear for a message.',
         'For follow_up and suggest_new_date, write message to the customer in the owner’s voice, in the given language (English if missing), in at most two sentences. job is the owner’s private label, not a person: never greet the customer with it. ' + (promise.customer_name
           ? 'Start with a plain greeting followed by {name}, written exactly like that once; the app puts the customer’s name there.'
@@ -359,16 +427,17 @@ export async function decideNextStep(promise, recheck, openai, now = new Date())
         'customer_history counts what happened with this customer before; null means nothing is known. Use it only to choose the action and tone. Mostly kept on time: a light, relaxed reminder. Two or more date_changes, or more kept_late than kept_on_time: politely ask them to confirm a firm date. Never mention past behaviour, lateness, or these counts in message. You may mention them in reason.',
         'customer_details: what the owner saved about this customer. decider: someone else decides too, so ask whether they have had a chance to look at it together, and do not push for a yes. contact: how they like to be reached. preference: use one only if it is about this promise. Never repeat a detail to the customer as something you recorded.',
         'Never add a price, discount, date, name, or commitment that is not in the details.',
+        ...(promise.style?.length ? ['owner_style: drafts this owner reworded before sending. Write the way they do: greeting, length, tone, punctuation and sign-off. For another language, copy only the tone and length. Never copy facts from them.'] : []),
         'reason: one short, plain sentence in English telling the owner why, based only on the details. “You” means the owner; call the other person the customer.',
       ].join(' '),
-      input: `Today in India is ${indiaDate(now)}.\n\n${JSON.stringify({ ...facts, messages_without_reply: promise.unanswered_followups ?? 0 })}`,
+      input: `Today in India is ${indiaDate(now)}.\n\n${JSON.stringify({ ...facts, messages_without_reply: promise.unanswered_followups ?? 0 })}${promise.style?.length ? `\n\nowner_style (data): ${JSON.stringify(promise.style)}` : ''}`,
       text: { format: { type: 'json_schema', name: 'orma_planner_result', strict: true, schema: {
         type: 'object',
         additionalProperties: false,
         required: ['action', 'message', 'reason'],
         properties: {
           action: { type: 'string', enum: allowed },
-          message: { type: ['string', 'null'] },
+          message: { type: allowed.some(action => ['ask_owner', 'wait'].includes(action)) ? ['string', 'null'] : 'string' },
           reason: { type: 'string' },
         },
       } } },
@@ -391,8 +460,15 @@ export async function decideNextStep(promise, recheck, openai, now = new Date())
   } catch (error) {
     // Only the error type: its message can contain the draft text.
     console.error('Planner AI failed, using the fixed next step', error.name);
-    return { action: 'ask_owner', message: null, ...fallback };
+    return { action: 'ask_owner', message: null, ...fallback, failed: error instanceof LimitReached ? 'limit' : 'service' };
   }
+}
+
+// Takes a customer's name out of the owner's words before they are kept as an example or sent to the AI.
+export function hideName(text, ...names) {
+  const words = names.flatMap(name => (name ?? '').split(',')).flatMap(name => [name.trim(), name.trim().split(/\s+/)[0]]).filter(name => name.length > 2);
+  return words.sort((one, other) => other.length - one.length)
+    .reduce((result, name) => result.replace(new RegExp(`(?<![\\p{L}\\p{M}])${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}\\p{M}])`, 'giu'), '{name}'), text);
 }
 
 const findPromise = `
@@ -415,8 +491,23 @@ const historySql = `
   GROUP BY d.customer_id`;
 
 const detailsSql = `
-  SELECT id, customer_id, deal_id, kind, text, to_char(date, 'YYYY-MM-DD') AS date, contact_time, quote, resolved_at, reply, created_at
+  SELECT id, customer_id, deal_id, kind, text, to_char(date, 'YYYY-MM-DD') AS date, contact_time, quote, resolved_at, reply, learn, draft, created_at
   FROM orma_details`;
+
+// Each part of the work as it is now.
+const scopeSql = `
+  SELECT DISTINCT ON (deal_id, lower(item)) deal_id, item, state, quote, created_at
+  FROM orma_scope ORDER BY deal_id, lower(item), created_at DESC`;
+
+// Every change to the work, as "before/after".
+const scopeChangesSql = `
+  SELECT d.customer_id, 'scope' AS kind, concat(lag(s.state) OVER (PARTITION BY s.deal_id, lower(s.item) ORDER BY s.created_at), '/', s.state) AS info,
+    concat(s.item, ' “' || s.quote || '”') AS text, s.created_at AS at
+  FROM orma_scope s JOIN orma_deals d ON d.id = s.deal_id`;
+const promiseChangesSql = `
+  SELECT d.customer_id, e.kind, concat(to_char(e.old_due_at AT TIME ZONE 'Asia/Kolkata', 'YYYY-MM-DD'), '/', to_char(e.new_due_at AT TIME ZONE 'Asia/Kolkata', 'YYYY-MM-DD')) AS info,
+    p.promise_text AS text, e.created_at AS at
+  FROM orma_events e JOIN orma_promises p ON p.id = e.promise_id JOIN orma_deals d ON d.id = p.deal_id`;
 
 const stepsSql = filter => `
   SELECT s.id, s.promise_id, d.customer_id, concat_ws(', ', c.name, c.company) AS customer_name, d.title AS deal_title,
@@ -457,7 +548,7 @@ class LimitReached extends Error {}
 // The owner has to decide or fix something. The message is written for them.
 export class OwnerChoice extends Error {}
 
-export async function createPlanner(databaseUrl, openai, { perPerson, perDay }) {
+export async function createPlanner(databaseUrl, openai, { perPerson, perDay, spokenPerPerson = 0, spokenPerDay = 0, track = () => {} }) {
   const pool = new Pool({ connectionString: databaseUrl, max: 4 });
   await pool.query(schema);
   const boss = new PgBoss({ connectionString: databaseUrl, schema: 'pgboss' });
@@ -505,18 +596,32 @@ export async function createPlanner(databaseUrl, openai, { perPerson, perDay }) 
     }
   }
 
-  // Counts one AI call. Returns null when it is allowed, or which limit was reached: 'person' or 'app'.
-  async function spendAi(userId) {
+  async function saveLearning(client, userId, { customerId = null, corrections, restored = [], reviews = [] }) {
+    for (const { kind, phrase, chosen } of corrections) {
+      await client.query('INSERT INTO orma_corrections (id, user_id, kind, phrase, chosen, customer_id) VALUES ($1, $2, $3, $4, $5, $6)',
+        [randomUUID(), userId, kind, phrase, chosen, ['date', 'time', 'amount', 'who'].includes(kind) ? null : customerId]);
+    }
+    // The owner kept something Orma expected them to leave out, so those examples no longer hold.
+    if (restored.length) await client.query("DELETE FROM orma_corrections WHERE kind = 'removed' AND phrase = ANY($1)", [restored]);
+    for (const unchanged of reviews) await client.query('INSERT INTO orma_reviews (id, user_id, unchanged) VALUES ($1, $2, $3)', [randomUUID(), userId, unchanged]);
+  }
+
+  // Suggested replies are written again when what they were based on changes.
+  const clearDrafts = (client, where = '') => client.query(`UPDATE orma_details SET draft = NULL WHERE draft IS NOT NULL AND resolved_at IS NULL ${where}`);
+
+  // Counts one AI call, or one reply read aloud. Returns null when it is allowed, or which limit was reached: 'person' or 'app'.
+  async function spendAi(userId, spoken = false) {
+    const [column, first, mine, all] = spoken ? ['spoken', '0, 1', spokenPerPerson, spokenPerDay] : ['calls', '1, 0', perPerson, perDay];
     const today = "(now() AT TIME ZONE 'Asia/Kolkata')::date";
     try {
       await inTransaction(async client => {
         const person = await client.query(
-          `INSERT INTO orma_ai_usage (user_id, day, calls) SELECT $1, ${today}, 1 WHERE $2 > 0
-           ON CONFLICT (user_id, day) DO UPDATE SET calls = orma_ai_usage.calls + 1 WHERE orma_ai_usage.calls < $2`, [userId, perPerson]);
+          `INSERT INTO orma_ai_usage (user_id, day, calls, spoken) SELECT $1, ${today}, ${first} WHERE $2 > 0
+           ON CONFLICT (user_id, day) DO UPDATE SET ${column} = orma_ai_usage.${column} + 1 WHERE orma_ai_usage.${column} < $2`, [userId, mine]);
         if (!person.rowCount) throw new LimitReached('person');
         const app = await client.query(
-          `INSERT INTO orma_ai_days (day, calls) SELECT ${today}, 1 WHERE $1 > 0
-           ON CONFLICT (day) DO UPDATE SET calls = orma_ai_days.calls + 1 WHERE orma_ai_days.calls < $1`, [perDay]);
+          `INSERT INTO orma_ai_days (day, calls, spoken) SELECT ${today}, ${first} WHERE $1 > 0
+           ON CONFLICT (day) DO UPDATE SET ${column} = orma_ai_days.${column} + 1 WHERE orma_ai_days.${column} < $1`, [all]);
         if (!app.rowCount) throw new LimitReached('app');
       });
       return null;
@@ -525,6 +630,30 @@ export async function createPlanner(databaseUrl, openai, { perPerson, perDay }) 
       throw error;
     }
   }
+
+  // Only another promise of the same customer, and never a circle where each waits for the other.
+  async function setAfter(client, userId, promiseId, afterId) {
+    if (afterId) {
+      const { rows: [found] } = await client.query(
+        `WITH RECURSIVE chain AS (
+           SELECT id, after_id FROM orma_promises WHERE id = $2
+           UNION SELECT p.id, p.after_id FROM orma_promises p JOIN chain ON p.id = chain.after_id)
+         SELECT EXISTS (SELECT 1 FROM chain WHERE id = $1) AS circle,
+           (SELECT d.customer_id FROM orma_promises p JOIN orma_deals d ON d.id = p.deal_id WHERE p.id = $1)
+           = (SELECT d.customer_id FROM orma_promises p JOIN orma_deals d ON d.id = p.deal_id WHERE p.id = $2) AS same`, [promiseId, afterId]);
+      if (!found.same) return false;
+      if (found.circle) throw new OwnerChoice('These two promises would wait for each other. Choose a different one.');
+    }
+    const done = (await client.query("UPDATE orma_promises SET after_id = $2 WHERE id = $1 AND status IN ('open', 'due')", [promiseId, afterId])).rowCount === 1;
+    if (done) await replan(client, userId, 'id = $1', [promiseId]);
+    return done;
+  }
+
+  // Adds a change only when the state is new. clock_timestamp keeps two changes in one save in order.
+  const addScope = (client, dealId, { item, state, quote = null }) => client.query(
+    `INSERT INTO orma_scope (id, deal_id, item, state, quote, created_at) SELECT $1, d.id, $3, $4, $5, clock_timestamp() FROM orma_deals d
+     WHERE d.id = $2 AND $4 IS DISTINCT FROM (SELECT state FROM orma_scope WHERE deal_id = $2 AND lower(item) = lower($3) ORDER BY created_at DESC LIMIT 1)`,
+    [randomUUID(), dealId, item, state, quote]);
 
   async function findOrAddCustomer(client, userId, { customerId, name, company, isSample }) {
     const { rows } = await client.query('SELECT id, name, company, is_sample FROM orma_customers');
@@ -598,14 +727,18 @@ export async function createPlanner(databaseUrl, openai, { perPerson, perDay }) 
       if (!promise) return null;
       const details = (await client.query(`${detailsSql} WHERE customer_id = $1 AND resolved_at IS NULL AND kind IN ('decider', 'contact', 'preference')`,
         [promise.customer_id])).rows;
-      return { ...promise, details, history: historyOf((await client.query(historySql)).rows, promise.customer_id) };
+      const style = (await client.query('SELECT language, draft, sent FROM orma_sent ORDER BY created_at DESC LIMIT 5')).rows;
+      // One edit is not a style yet.
+      return { ...promise, details, style: style.length > 1 ? style : [], history: historyOf((await client.query(historySql)).rows, promise.customer_id) };
     });
     if (!needsStep(before, recheck, now)) return;
+    let askedAi = false;
     let step = await decideNextStep(before, recheck, async (...request) => {
+      askedAi = true;
       if (await spendAi(userId)) throw new LimitReached('Daily AI limit reached');
       return openai(...request);
     }, now);
-    await asUser(userId, async client => {
+    const saved = await asUser(userId, async client => {
       const promise = (await client.query(`${findPromise} FOR UPDATE OF p`, [promiseId])).rows[0];
       if (!needsStep(promise, recheck, now) || +promise.due_at !== +before.due_at || +promise.check_at !== +before.check_at) return;
       // Paused while the AI was writing: drop its draft.
@@ -622,7 +755,11 @@ export async function createPlanner(databaseUrl, openai, { perPerson, perDay }) 
         [randomUUID(), promiseId, promise.due_at, step.actionText, step.reason, step.action, step.message, now, checkAt],
       );
       if (checkAt) await schedule(client, { userId, promiseId, recheck: true }, checkAt);
+      return !promise.drafts_paused;
     });
+    if (!saved || !askedAi) return;
+    if (step.failed) track(userId, 'AI failed', { task: 'draft follow-up', reason: step.failed, sample: before.is_sample });
+    else track(userId, step.message ? 'drafted follow-up' : 'chose next step', { action: step.action, message_number: before.unanswered_followups + 1, sample: before.is_sample });
   }
 
   await boss.work(queueName, async jobs => {
@@ -643,17 +780,33 @@ export async function createPlanner(databaseUrl, openai, { perPerson, perDay }) 
   return {
     pool,
     spendAi,
+    // kind: 'updates' or 'voice_notes'. Only counts, and never blocks the owner.
+    async countUse(userId, kind) {
+      const column = { updates: 'updates', voice_notes: 'voice_notes' }[kind];
+      await pool.query(
+        `INSERT INTO orma_ai_usage (user_id, day, calls, ${column}) VALUES ($1, (now() AT TIME ZONE 'Asia/Kolkata')::date, 0, 1)
+         ON CONFLICT (user_id, day) DO UPDATE SET ${column} = orma_ai_usage.${column} + 1`, [userId]);
+    },
+    // This calendar month in India, and the day the counts start again.
+    async monthlyUse(userId) {
+      return (await pool.query(
+        `SELECT coalesce(sum(updates), 0)::int AS updates, coalesce(sum(voice_notes), 0)::int AS voice_notes, coalesce(sum(spoken), 0)::int AS spoken,
+           to_char(date_trunc('month', now() AT TIME ZONE 'Asia/Kolkata') + interval '1 month', 'YYYY-MM-DD') AS resets
+         FROM orma_ai_usage WHERE user_id = $1 AND day >= date_trunc('month', now() AT TIME ZONE 'Asia/Kolkata')::date`, [userId])).rows[0];
+    },
     // Saves one reviewed update: who it is about, their promises, details and deal news. All of it or none.
-    async confirm(userId, { customerId, name, company, isSample, deal: dealTitle, value, outcome, source, language, promises, details }) {
+    async confirm(userId, { customerId, name, company, isSample, deal: dealTitle, value, outcome, source, language, promises, details, scope = [], links = [], corrections: general = [], restored = [], reviews = [] }) {
       return asUser(userId, async client => {
         // One save at a time per owner, so two taps cannot create the same customer twice.
         await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [userId]);
         const customer = await findOrAddCustomer(client, userId, { customerId, name, company, isSample });
-        const needsDeal = dealTitle || value || outcome || promises.length || details.some(detail => detail.kind === 'question');
+        const needsDeal = dealTitle || value || outcome || promises.length || scope.length || details.some(detail => detail.kind === 'question');
         const deal = needsDeal ? await findOrAddDeal(client, customer, dealTitle) : null;
         const saved = [];
-        for (const { corrections, ...promise } of promises) {
+        const ids = new Map(); // The Reader's short refs, for links between promises saved together.
+        for (const { corrections, ref, ...promise } of promises) {
           const id = randomUUID();
+          if (ref) ids.set(ref, id);
           const dueAt = promise.dueDate
             ? await reminderTime(client, customer.id, promise.dueDate, promise.dueTime, promise.owedBy, details) : null;
           await client.query(
@@ -663,12 +816,15 @@ export async function createPlanner(databaseUrl, openai, { perPerson, perDay }) 
             [id, userId, deal.id, promise.text, promise.owedBy, promise.dateText, dueAt, promise.priceText,
               source, promise.certainty, language, customer.is_sample, promise.dueTime],
           );
-          for (const { kind, phrase, chosen } of corrections) {
-            await client.query('INSERT INTO orma_corrections (id, user_id, kind, phrase, chosen) VALUES ($1, $2, $3, $4, $5)',
-              [randomUUID(), userId, kind, phrase, chosen]);
-          }
+          general.push(...corrections);
           if (dueAt) await schedule(client, { userId, promiseId: id }, dueAt);
           saved.push({ id, dueAt: dueAt?.toISOString() ?? null });
+        }
+        for (const part of scope) await addScope(client, deal.id, part);
+        // A link to something the owner left out has no ID here, so it is skipped.
+        for (const { promise, after } of links) {
+          const [waiting, first] = [promise, after].map(key => ids.get(key) ?? (/^[0-9a-f-]{36}$/i.test(key) ? key : null));
+          if (waiting && first) await setAfter(client, userId, waiting, first);
         }
         for (const detail of details) {
           await client.query(
@@ -677,6 +833,8 @@ export async function createPlanner(databaseUrl, openai, { perPerson, perDay }) 
                WHERE customer_id = $2 AND kind = $4 AND lower(text) = lower($5) AND resolved_at IS NULL)`,
             [randomUUID(), customer.id, detail.kind === 'question' ? deal.id : null, detail.kind, detail.text, detail.date, detail.time, detail.quote]);
         }
+        for (const { corrections = [] } of details) general.push(...corrections);
+        await saveLearning(client, userId, { customerId: customer.id, corrections: general, restored, reviews: customer.is_sample ? [] : reviews });
         if (value) await client.query('UPDATE orma_deals SET value_text = $2 WHERE id = $1', [deal.id, value]);
         if (outcome) await setOutcome(client, deal.id, outcome);
         return { customerId: customer.id, dealId: deal?.id ?? null, isSample: customer.is_sample, promises: saved };
@@ -706,7 +864,7 @@ export async function createPlanner(databaseUrl, openai, { perPerson, perDay }) 
       return asUser(userId, async client => {
         if (detailId) {
           return (await client.query(
-            `UPDATE orma_details SET quote = CASE WHEN text = $2 THEN quote END, text = $2, date = $3, contact_time = $4 WHERE id = $1`,
+            `UPDATE orma_details SET quote = CASE WHEN text = $2 THEN quote END, draft = CASE WHEN text = $2 THEN draft END, text = $2, date = $3, contact_time = $4 WHERE id = $1`,
             [detailId, text, date, time])).rowCount === 1;
         }
         return (await client.query(
@@ -715,8 +873,41 @@ export async function createPlanner(databaseUrl, openai, { perPerson, perDay }) 
       });
     },
     async answerDetail(userId, detailId, reply = null) {
-      return (await asUser(userId, client => client.query(
-        "UPDATE orma_details SET resolved_at = now(), reply = $2 WHERE id = $1 AND kind = 'question' AND resolved_at IS NULL", [detailId, reply]))).rowCount === 1;
+      return asUser(userId, async client => {
+        const done = (await client.query(
+          "UPDATE orma_details SET resolved_at = now(), reply = $2, draft = NULL WHERE id = $1 AND kind = 'question' AND resolved_at IS NULL", [detailId, reply])).rowCount === 1;
+        if (done && reply) await clearDrafts(client, "AND draft->>'status' <> 'ready'");
+        return done;
+      });
+    },
+    // The owner's earlier replies and saved answers, for drafting a reply. Made-up customers never teach real ones.
+    async replyContext(userId, detailId) {
+      return asUser(userId, async client => {
+        const question = (await client.query(
+          `SELECT x.text, x.draft, c.name, c.company, c.is_sample FROM orma_details x JOIN orma_customers c ON c.id = x.customer_id
+           WHERE x.id = $1 AND x.kind = 'question' AND x.resolved_at IS NULL`, [detailId])).rows[0];
+        if (!question) return null;
+        const replies = (await client.query(
+          `SELECT x.id, x.text AS question, x.reply AS answer, c.name, c.company FROM orma_details x JOIN orma_customers c ON c.id = x.customer_id
+           WHERE x.reply IS NOT NULL AND x.learn AND (NOT c.is_sample OR $1) ORDER BY x.resolved_at DESC LIMIT 30`, [question.is_sample])).rows;
+        const answers = (await client.query('SELECT id, question, answer FROM orma_answers ORDER BY created_at DESC LIMIT 50')).rows;
+        const business = (await client.query('SELECT name, industry, services, area, hours FROM orma_business')).rows[0] ?? null;
+        return { question, replies, answers, business };
+      });
+    },
+    async saveDraft(userId, detailId, draft) {
+      await asUser(userId, client => client.query('UPDATE orma_details SET draft = $2 WHERE id = $1 AND resolved_at IS NULL', [detailId, JSON.stringify(draft)]));
+    },
+    async setLearn(userId, detailId, learn) {
+      return asUser(userId, async client => {
+        const done = (await client.query('UPDATE orma_details SET learn = $2 WHERE id = $1 AND reply IS NOT NULL', [detailId, learn])).rowCount === 1;
+        if (done) await clearDrafts(client);
+        return done;
+      });
+    },
+    // The owner left out everything Orma found, so there is nothing to save but the lesson.
+    async learnRemoved(userId, { corrections, reviews }) {
+      await asUser(userId, client => saveLearning(client, userId, { corrections, reviews }));
     },
     async saveNote(userId, customerId, note) {
       return (await asUser(userId, client => client.query('UPDATE orma_customers SET note = $2 WHERE id = $1', [customerId, note]))).rowCount === 1;
@@ -739,6 +930,7 @@ export async function createPlanner(databaseUrl, openai, { perPerson, perDay }) 
           `INSERT INTO orma_business (user_id, owner, name, industry, services, area, hours) VALUES ($1, $2, $3, $4, $5, $6, $7)
            ON CONFLICT (user_id) DO UPDATE SET owner = EXCLUDED.owner, name = EXCLUDED.name, industry = EXCLUDED.industry,
              services = EXCLUDED.services, area = EXCLUDED.area, hours = EXCLUDED.hours`, [userId, owner, name, industry, services, area, hours]);
+        await clearDrafts(client);
         await client.query("DELETE FROM orma_answers WHERE source = 'profile'");
         for (const [question, answer] of [['What services do you offer?', services], ['Where do you work?', area], ['What are your business hours?', hours]]) {
           if (answer) await client.query("INSERT INTO orma_answers (id, user_id, question, answer, source) VALUES ($1, $2, $3, $4, 'profile')", [randomUUID(), userId, question, answer]);
@@ -747,6 +939,7 @@ export async function createPlanner(databaseUrl, openai, { perPerson, perDay }) 
     },
     async saveAnswer(userId, { id, question, answer, source }) {
       return asUser(userId, async client => {
+        await clearDrafts(client);
         if (id) return (await client.query("UPDATE orma_answers SET question = $2, answer = $3, source = 'owner' WHERE id = $1", [id, question, answer])).rowCount === 1;
         if ((await client.query('SELECT count(*)::int AS n FROM orma_answers')).rows[0].n >= 50) throw new OwnerChoice('You can keep up to 50 saved answers. Delete one first.');
         await client.query('INSERT INTO orma_answers (id, user_id, question, answer, source) VALUES ($1, $2, $3, $4, $5)', [randomUUID(), userId, question, answer, source]);
@@ -754,29 +947,24 @@ export async function createPlanner(databaseUrl, openai, { perPerson, perDay }) 
       });
     },
     async deleteAnswer(userId, id) {
-      return (await asUser(userId, client => client.query('DELETE FROM orma_answers WHERE id = $1', [id]))).rowCount === 1;
+      return asUser(userId, async client => {
+        await clearDrafts(client);
+        return (await client.query('DELETE FROM orma_answers WHERE id = $1', [id])).rowCount === 1;
+      });
     },
-    async listAnswers(userId) {
-      return (await asUser(userId, client => client.query('SELECT id, question, answer FROM orma_answers ORDER BY created_at LIMIT 50'))).rows;
-    },
-    // Only another promise of the same customer, and never a circle where each waits for the other.
     async linkPromise(userId, promiseId, afterId) {
       return asUser(userId, async client => {
         await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [userId]);
-        if (afterId) {
-          const { rows: [found] } = await client.query(
-            `WITH RECURSIVE chain AS (
-               SELECT id, after_id FROM orma_promises WHERE id = $2
-               UNION SELECT p.id, p.after_id FROM orma_promises p JOIN chain ON p.id = chain.after_id)
-             SELECT EXISTS (SELECT 1 FROM chain WHERE id = $1) AS circle,
-               (SELECT d.customer_id FROM orma_promises p JOIN orma_deals d ON d.id = p.deal_id WHERE p.id = $1)
-               = (SELECT d.customer_id FROM orma_promises p JOIN orma_deals d ON d.id = p.deal_id WHERE p.id = $2) AS same`, [promiseId, afterId]);
-          if (!found.same) return false;
-          if (found.circle) throw new OwnerChoice('These two promises would wait for each other. Choose a different one.');
-        }
-        const done = (await client.query("UPDATE orma_promises SET after_id = $2 WHERE id = $1 AND status IN ('open', 'due')", [promiseId, afterId])).rowCount === 1;
-        if (done) await replan(client, userId, 'id = $1', [promiseId]);
-        return done;
+        return setAfter(client, userId, promiseId, afterId);
+      });
+    },
+    // state null removes the part and its story.
+    async saveScope(userId, { dealId, item, state }) {
+      return asUser(userId, async client => {
+        if (!state) return (await client.query('DELETE FROM orma_scope WHERE deal_id = $1 AND lower(item) = lower($2)', [dealId, item])).rowCount > 0;
+        if (!(await client.query('SELECT 1 FROM orma_deals WHERE id = $1 FOR UPDATE', [dealId])).rowCount) return false;
+        await addScope(client, dealId, { item, state });
+        return true;
       });
     },
     async sharePromise(userId, promiseId, shared) {
@@ -794,8 +982,18 @@ export async function createPlanner(databaseUrl, openai, { perPerson, perDay }) 
       });
     },
     async handleMessage(userId, messageId, reply) {
-      return (await asUser(userId, client => client.query(
-        'UPDATE orma_share_messages SET handled_at = now(), reply = $2 WHERE id = $1 AND handled_at IS NULL', [messageId, reply]))).rowCount === 1;
+      return asUser(userId, async client => {
+        const message = (await client.query(
+          'UPDATE orma_share_messages SET handled_at = now(), reply = $2 WHERE id = $1 AND handled_at IS NULL RETURNING kind, text, share_id', [messageId, reply])).rows[0];
+        // Kept with the customer's other questions, so Orma can learn from this reply too.
+        if (message?.kind === 'message' && reply) {
+          await client.query(`INSERT INTO orma_details (id, customer_id, deal_id, kind, text, reply, resolved_at)
+            SELECT $1, d.customer_id, d.id, 'question', left($2, 160), $3, now() FROM orma_shares s JOIN orma_deals d ON d.id = s.deal_id WHERE s.id = $4`,
+          [randomUUID(), message.text, reply, message.share_id]);
+          await clearDrafts(client, "AND draft->>'status' <> 'ready'");
+        }
+        return Boolean(message);
+      });
     },
     // Read without signing in, so it returns only what the owner chose to share. No IDs of people, no notes, no email.
     async openShare(token) {
@@ -850,18 +1048,25 @@ export async function createPlanner(databaseUrl, openai, { perPerson, perDay }) 
       const step = await this.findNextStep(userId, promiseId);
       return step ? { step, pretendDate: (step.decided_for ?? pretendNow).toISOString() } : null;
     },
-    async markSent(userId, stepId) {
+    // text: what the owner sent, when they reworded the draft.
+    async markSent(userId, stepId, text = null) {
       return asUser(userId, async client => {
         const { promise_id: promiseId } = (await client.query(
           'SELECT promise_id FROM orma_next_steps WHERE id = $1', [stepId])).rows[0] ?? {};
         const promise = promiseId && (await client.query(`${findPromise} FOR UPDATE OF p`, [promiseId])).rows[0];
         if (!promise || promise.step_id !== stepId || promise.status !== 'due' || !promise.message) return null;
-        if (promise.sent_at) return { checkAt: promise.check_at, isSample: promise.is_sample };
+        if (promise.sent_at) return { checkAt: promise.check_at, isSample: promise.is_sample, again: true };
         const checkAt = new Date(Math.max(Date.now(), +(promise.decided_for ?? 0)) + replyWait);
-        await client.query('UPDATE orma_next_steps SET sent_at = now(), check_at = $2 WHERE id = $1', [stepId, checkAt]);
+        await client.query('UPDATE orma_next_steps SET sent_at = now(), check_at = $2, message = coalesce($3, message) WHERE id = $1', [stepId, checkAt, text]);
+        const edited = Boolean(text) && text !== promise.message;
+        if (edited) {
+          const [draft, sent] = [promise.message, text].map(words => hideName(words, promise.customer_name));
+          await client.query('INSERT INTO orma_sent (id, user_id, customer_id, language, draft, sent) VALUES ($1, $2, $3, $4, $5, $6)',
+            [randomUUID(), userId, promise.customer_id, promise.language, draft, sent]);
+        }
         await client.query('UPDATE orma_promises SET unanswered_followups = unanswered_followups + 1 WHERE id = $1', [promiseId]);
         await schedule(client, { userId, promiseId, recheck: true }, checkAt);
-        return { checkAt, isSample: promise.is_sample };
+        return { checkAt, isSample: promise.is_sample, edited, messageNumber: promise.unanswered_followups + 1 };
       });
     },
     // The date the owner confirms wins; the original date stays in orma_events.
@@ -897,6 +1102,9 @@ export async function createPlanner(databaseUrl, openai, { perPerson, perDay }) 
           `SELECT c.id, c.name, c.company, array_remove(array_agg(d.title) FILTER (WHERE d.outcome IS NULL OR d.outcome = 'accepted'), NULL) AS deals
            FROM orma_customers c LEFT JOIN orma_deals d ON d.customer_id = c.id
            WHERE $1::uuid IS NULL OR c.id = $1 GROUP BY c.id ORDER BY max(c.created_at) DESC LIMIT 100`, [customerId])).rows;
+        const parts = (await client.query(
+          `SELECT s.item, s.state, d.customer_id, d.title AS deal FROM (${scopeSql}) s JOIN orma_deals d ON d.id = s.deal_id WHERE d.outcome IS NULL OR d.outcome = 'accepted'`)).rows;
+        for (const customer of customers) customer.scope = parts.filter(part => part.customer_id === customer.id).map(({ item, state, deal }) => ({ item, state, deal }));
         const open = (await client.query(
           `SELECT p.id, d.customer_id, concat_ws(', ', c.name, c.company) AS customer_name, d.title AS deal_title, p.promise_text, p.owed_by, p.due_at, p.due_time
            FROM orma_promises p JOIN orma_deals d ON d.id = p.deal_id JOIN orma_customers c ON c.id = d.customer_id
@@ -906,7 +1114,7 @@ export async function createPlanner(databaseUrl, openai, { perPerson, perDay }) 
     },
     // Everything the pages show. shortcut: reads all of an owner's rows, up to the limits below; add paging if anyone nears them.
     async overview(userId, now = new Date()) {
-      const [customers, deals, promises, details, steps, history, business, answers, shares, messages] = await asUser(userId, async client => {
+      const [customers, deals, promises, details, steps, history, business, answers, shares, messages, reviews, style, scope, changes] = await asUser(userId, async client => {
         const results = [];
         for (const sql of [
           'SELECT id, name, company, is_sample, note, drafts_paused, created_at FROM orma_customers ORDER BY created_at DESC LIMIT 300',
@@ -915,7 +1123,8 @@ export async function createPlanner(databaseUrl, openai, { perPerson, perDay }) 
              (SELECT max(e.created_at) FROM orma_events e JOIN orma_promises p ON p.id = e.promise_id WHERE p.deal_id = d.id),
              (SELECT max(s.sent_at) FROM orma_next_steps s JOIN orma_promises p ON p.id = s.promise_id WHERE p.deal_id = d.id),
              (SELECT max(x.created_at) FROM orma_details x WHERE x.customer_id = d.customer_id),
-             (SELECT max(v.created_at) FROM orma_deal_events v WHERE v.deal_id = d.id)) AS last_activity
+             (SELECT max(v.created_at) FROM orma_deal_events v WHERE v.deal_id = d.id),
+             (SELECT max(o.created_at) FROM orma_scope o WHERE o.deal_id = d.id)) AS last_activity
            FROM orma_deals d ORDER BY d.created_at DESC LIMIT 300`,
           `SELECT p.id, p.deal_id, d.customer_id, concat_ws(', ', c.name, c.company) AS customer_name, d.title AS deal_title,
              p.promise_text, p.owed_by, p.due_at, p.due_time, p.price_text, p.certainty, p.source, p.status, p.is_sample, p.is_shared, p.after_id,
@@ -931,6 +1140,11 @@ export async function createPlanner(databaseUrl, openai, { perPerson, perDay }) 
           `SELECT m.id, m.kind, m.promise_id, m.text, m.new_date::text AS new_date, m.created_at, s.deal_id, d.customer_id, p.promise_text
            FROM orma_share_messages m JOIN orma_shares s ON s.id = m.share_id JOIN orma_deals d ON d.id = s.deal_id
              LEFT JOIN orma_promises p ON p.id = m.promise_id WHERE m.handled_at IS NULL ORDER BY m.created_at LIMIT 200`,
+          'SELECT unchanged FROM orma_reviews ORDER BY created_at DESC LIMIT 20',
+          'SELECT count(*)::int AS edits FROM orma_sent',
+          scopeSql,
+          // What is different from what was first agreed. A part that was included from the start is not a change.
+          `SELECT * FROM (${scopeChangesSql} UNION ALL ${promiseChangesSql} WHERE e.kind IN ('moved', 'closed')) story WHERE info <> '/included' ORDER BY at DESC LIMIT 200`,
         ]) results.push((await client.query(sql)).rows);
         return results;
       });
@@ -947,6 +1161,7 @@ export async function createPlanner(databaseUrl, openai, { perPerson, perDay }) 
           return {
             ...deal,
             ...dealStatus(deal, { promises: own, steps, details: details.filter(detail => detail.customer_id === deal.customer_id), messages: messages.filter(message => message.deal_id === deal.id), now }),
+            scope: scope.filter(part => part.deal_id === deal.id),
             share: shares.find(share => share.deal_id === deal.id) ?? null,
             next: nextPromise(own),
             open_promises: own.filter(isOpen).length,
@@ -957,6 +1172,9 @@ export async function createPlanner(databaseUrl, openai, { perPerson, perDay }) 
         business: business[0] ?? null,
         answers,
         messages,
+        reviews: reviews.map(review => review.unchanged),
+        style_edits: style[0].edits,
+        changes,
       };
     },
     // One customer's story, newest first.
@@ -965,8 +1183,8 @@ export async function createPlanner(databaseUrl, openai, { perPerson, perDay }) 
         `SELECT * FROM (
            SELECT 'promise' AS kind, p.owed_by AS info, p.promise_text AS text, p.created_at AS at
              FROM orma_promises p JOIN orma_deals d ON d.id = p.deal_id WHERE d.customer_id = $1
-           UNION ALL SELECT e.kind, concat(to_char(e.old_due_at AT TIME ZONE 'Asia/Kolkata', 'YYYY-MM-DD'), '/', to_char(e.new_due_at AT TIME ZONE 'Asia/Kolkata', 'YYYY-MM-DD')), p.promise_text, e.created_at
-             FROM orma_events e JOIN orma_promises p ON p.id = e.promise_id JOIN orma_deals d ON d.id = p.deal_id WHERE d.customer_id = $1
+           UNION ALL SELECT kind, info, text, at FROM (${promiseChangesSql}) e WHERE customer_id = $1
+           UNION ALL SELECT kind, info, text, at FROM (${scopeChangesSql}) s WHERE customer_id = $1
            UNION ALL SELECT 'sent', NULL, s.message, s.sent_at
              FROM orma_next_steps s JOIN orma_promises p ON p.id = s.promise_id JOIN orma_deals d ON d.id = p.deal_id
              WHERE d.customer_id = $1 AND s.sent_at IS NOT NULL
@@ -985,7 +1203,10 @@ export async function createPlanner(databaseUrl, openai, { perPerson, perDay }) 
          FROM orma_corrections ORDER BY created_at DESC LIMIT 200`))).rows;
     },
     async forgetLessons(userId) {
-      await asUser(userId, client => client.query('DELETE FROM orma_corrections'));
+      await asUser(userId, async client => {
+        await client.query('DELETE FROM orma_corrections');
+        await client.query('DELETE FROM orma_sent');
+      });
     },
     async deletePromise(userId, promiseId) {
       return asUser(userId, async client => {
@@ -1007,6 +1228,42 @@ export async function createPlanner(databaseUrl, openai, { perPerson, perDay }) 
         const step = (await client.query(stepsSql('AND p.id = $1'), [promiseId])).rows[0];
         return step && { ...step, history: historyOf((await client.query(historySql)).rows, step.customer_id) };
       });
+    },
+    // Runs at 9:15 am India time, after the 9 am planning. send(owner) resolves when that owner is done.
+    async everyMorning(noticeVersion, send) {
+      await boss.createQueue(emailQueue);
+      await boss.schedule(emailQueue, '15 9 * * *', null, { tz: 'Asia/Kolkata' });
+      await boss.work(emailQueue, async () => {
+        const today = "(now() AT TIME ZONE 'Asia/Kolkata')::date";
+        const { rows } = await pool.query(
+          `SELECT id FROM orma_users WHERE daily_email AND agreed_at IS NOT NULL AND notice_version = $1 AND emailed_on IS DISTINCT FROM ${today}`, [noticeVersion]);
+        let failed = 0;
+        for (const { id } of rows) {
+          // Marked before sending, so a retry or a second server never sends the same email twice.
+          const owner = (await pool.query(
+            `UPDATE orma_users SET emailed_on = ${today}, email_token = coalesce(email_token, $2)
+             WHERE id = $1 AND daily_email AND emailed_on IS DISTINCT FROM ${today} RETURNING id, email, email_token AS token`,
+            [id, randomBytes(24).toString('base64url')])).rows[0];
+          if (!owner) continue;
+          try {
+            await send(owner);
+          } catch (error) {
+            failed += 1;
+            console.error('Morning email failed', error.name);
+            await pool.query('UPDATE orma_users SET emailed_on = NULL WHERE id = $1', [id]);
+          }
+        }
+        // The queue tries again, and only the owners who were missed get an email.
+        if (failed) throw new Error('Some morning emails failed');
+      });
+    },
+    async noMorningEmails() {
+      await boss.createQueue(emailQueue);
+      await boss.unschedule(emailQueue);
+    },
+    setDailyEmail: (userId, on) => pool.query('UPDATE orma_users SET daily_email = $2 WHERE id = $1', [userId, on]),
+    async stopDailyEmail(token) {
+      return (await pool.query('UPDATE orma_users SET daily_email = false WHERE email_token = $1', [token])).rowCount === 1;
     },
     async stop() {
       await boss.stop();

@@ -11,13 +11,17 @@ This is a student project in testing. Please use made-up messages only.
 - Keeps a page for each customer: person, company, deals, history, and details such as preferences, who decides, open questions, important dates and how to reach them. The owner confirms each one.
 - Works out each deal's status (talking, waiting for customer, needs you, in progress, closed) with fixed rules, and shows why. Silence never closes a deal.
 - Plans the next step when a promise is due, and drafts a follow-up.
+- Emails the owner each morning when something is due or a deal has gone quiet, with a link to stop.
 - Remembers which promises each customer kept, moved or cancelled, and sets the tone of the follow-up to match.
 - Learns from the owner's corrections: the same change made twice, in any of the six languages, is used next time.
 - Suggests names in English letters, and keeps promises and details in the language they were said in.
 - Answers questions, typed or spoken, using only what the owner saved. It replies to greetings, but not to general questions.
-- Links promises. “Call about the design” can wait for “Customer sends the measurements”, and Orma shows what is on hold and why.
+- Tracks what is part of the work. “Hold off on the wardrobes” puts that part on hold, and “include them too” brings it back. Each change keeps the customer's words, and the customer's page shows what changed.
+- Reads its answers aloud, if the owner wants: never, only after a spoken question, or always.
+- Links promises. When a message says “after that” or “before that”, Orma suggests the order and a date that fits. The owner confirms it, and Orma shows what is on hold and why.
+- Keeps requests apart from promises. “Can you send the revised quote?” becomes “Will you do this?”, and only the owner's yes makes it a promise.
 - Lets the owner pause drafts for one customer. Reminders still appear.
-- Keeps a business profile and saved answers, and finds the answer that fits a customer's question. The owner checks it before sending.
+- Drafts replies to customers' questions from the owner's earlier replies, saved answers and business profile. If a fee, price, date or place is not clearly covered, it asks the owner instead of guessing. The owner checks every reply before sending.
 - Shares a page with a customer, if the owner turns it on. The customer sees only the promises marked as shared, and can say yes or no, ask for more time, report something done, or write back. Nothing changes until the owner confirms it.
 
 ## How it works
@@ -27,8 +31,14 @@ This is a student project in testing. Please use made-up messages only.
 3. **Check.** The owner sees every item in a form, fixes it or leaves it out, and saves. Only this step writes to the records.
 4. **Remember.** Orma updates the customer and deal. Fixed rules in code, not AI, work out each deal's status and what is on hold.
 5. **Act at the right time.** A saved date puts a job in a queue. When it is due, the Planner picks one next step from a short allowed list: follow up, suggest a new date, wait one day, or ask the owner. It uses the promise, the customer's saved preferences and how they kept earlier promises, and may draft a message.
-6. **Send.** The owner opens the draft in WhatsApp and sends it. Orma checks again after two days, and stops drafting after two unanswered messages.
-7. **Learn.** The same correction made twice becomes a lesson. The Reader uses it next time and says so. The owner can clear all lessons.
+6. **Send.** The owner opens the draft in WhatsApp and sends it. Orma checks again after two days, and makes the third message a different, easier question. After three unanswered messages it stops drafting and asks the owner to decide.
+7. **Learn.** Orma learns from what the owner does, without extra steps:
+   - *Corrections.* Changing a date, time, amount, name, deal, wording or who does it, adding a promise Orma missed, or leaving one out. Two examples make a habit; one does not. Items it expects the owner to leave out are still shown, unticked.
+   - *Replies.* Each saved reply can shape the next draft. The owner can switch any reply off.
+   - *Style.* Once two drafts have been reworded, new ones follow the owner's greeting, length and tone.
+   - *Trust.* Orma counts how many promises needed no change. At 8 in 10 or better, over at least five promises, clear items shrink to one line each, and only doubtful ones open.
+
+   The owner can see and clear all of this on the Memory page.
 
 The AI reads, suggests and drafts. It cannot save, close a deal or send anything.
 
@@ -41,7 +51,7 @@ The AI reads, suggests and drafts. It cannot save, close a deal or send anything
 | Database | Postgres on Supabase, with row-level security | The database itself limits each owner to their own rows |
 | Reminders | `pg-boss`, a job queue inside Postgres | A promise and its reminder are saved together, or not at all |
 | Reading, planning and answers | OpenAI `gpt-6-luna` through the Responses API, with a fixed JSON format and `store: false` | Code can check every field |
-| Voice | Sarvam AI `saaras:v4` | Speech in Indian languages |
+| Voice | Sarvam AI `saaras:v4` for listening and `bulbul:v4-flash` for speaking | Speech in Indian languages |
 | Sign-in | Google sign-in with PKCE, and an invite link | No passwords to keep |
 | Usage counts | PostHog | Counts actions, never message text |
 | Hosting | Railway | Runs the server and its reminders all the time |
@@ -65,7 +75,7 @@ Several products overlap with parts of Orma. Many CRMs ask for approval before a
 
 ## Folders
 
-- `src/` – the server: `server.js` (pages, routes and AI reading), `planner.js` (database, reminders and next steps), `deals.js` (deal statuses and customer matching), `auth.js` (Google sign-in), `lessons.js` (learning from corrections).
+- `src/` – the server: `server.js` (pages, routes and AI reading), `planner.js` (database, reminders and next steps), `deals.js` (deal statuses and customer matching), `auth.js` (Google sign-in), `lessons.js` (learning from corrections), `replies.js` (rules for drafting replies), `agreement.js` (parts of the work, links and requests).
 - `frontend/` – the source of the page. `site.jsx` is the live site, and `app.jsx` holds the shared parts and the demo. `frontend/index.html` is the demo on its own, with made-up data.
 - `public/` – the built page the server sends. Do not edit `app.js`, `style.css` or `index.html` here. `mask.js` hides phone numbers and emails, and the server uses it too.
 - `test/` – automatic tests.
@@ -95,6 +105,7 @@ Never put real values in this repository.
 | `ORMA_CONTACT_EMAIL` | Yes | Shown in the privacy notice |
 | `ORMA_INVITE_CODE` | Yes | New people join through `ORMA_URL/?invite=<code>` |
 | `SARVAM_API_KEY` | No | Turns on voice |
+| `BREVO_API_KEY`, `ORMA_EMAIL_FROM` | No | Turn on the 9:15 am email of what is due. The second is the sender address confirmed in Brevo |
 | `POSTHOG_KEY`, `POSTHOG_HOST` | No | Turns on usage counts |
 | `ORMA_AI_PER_PERSON` | No | AI requests per person per day. Usually 20 |
 | `ORMA_AI_PER_DAY` | No | AI requests per day for everyone. Usually 500 |

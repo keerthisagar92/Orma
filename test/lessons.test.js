@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { answerLanguage, englishName, findCorrections, findLessons, learningWords, nameStem } from '../src/lessons.js';
+import { answerLanguage, englishName, findCorrections, findHabits, findLessons, isUnchanged, learningWords, nameStem, speechLanguage } from '../src/lessons.js';
 
 const date = (phrase, chosen, day) => ({ kind: 'date', phrase, chosen, day });
 
@@ -53,4 +53,29 @@ test('answers in the language the question is written in, whatever names it hold
   assert.equal(answerLanguage('ನಮಸ್ಕಾರ'), 'Kannada');
   assert.equal(answerLanguage('Priya എന്താണ് ചെയ്യാനുള്ളത്?'), 'Malayalam');
   assert.match(answerLanguage('Hi, how are you?'), /^English/);
+});
+
+test('leaving out, adding and rewording become habits only after two examples', () => {
+  const row = (kind, phrase, chosen = '') => ({ kind, phrase, chosen });
+  assert.deepEqual(findHabits([row('removed', 'Call back'), row('missed', 'Send photos'), row('wording', 'a', 'b')]), { removed: [], missed: [], wording: [] });
+  const rows = [row('removed', 'Call back'), row('removed', 'Ring again'), row('wording', 'a', 'b'), row('wording', 'c', 'd')];
+  assert.deepEqual(findHabits(rows), { removed: [{ text: 'Call back', times: 1 }, { text: 'Ring again', times: 1 }], missed: [], wording: [{ from: 'a', to: 'b' }, { from: 'c', to: 'd' }] });
+  assert.deepEqual(findLessons(rows), []);
+  assert.deepEqual(findHabits([row('removed', 'Call back'), row('removed', 'Call back')]).removed, [{ text: 'Call back', times: 2 }]);
+});
+
+test('a name corrected twice is learned, and any change counts against the score', () => {
+  const rows = [1, 2].map(() => ({ kind: 'name', phrase: 'Mira', chosen: 'Meera Nair' }));
+  assert.deepEqual(findLessons(rows), [{ kind: 'name', words: 'mira', means: 'Meera Nair' }]);
+  const suggested = { text: 'Pay', owed_by: 'customer', due_date: null, due_time: null, price_text: null };
+  const saved = { text: 'Pay', owedBy: 'customer', dueDate: null, dueTime: null, priceText: null };
+  assert.equal(isUnchanged(suggested, saved), true);
+  assert.equal(isUnchanged(suggested, { ...saved, dueDate: '2026-12-27' }), false);
+  assert.equal(isUnchanged(undefined, saved), false);
+});
+
+test('a reply is read aloud in the language of its script', () => {
+  assert.equal(speechLanguage('Send the quote to Meera.'), 'en-IN');
+  assert.equal(speechLanguage('മീരയ്ക്ക് Quote അയയ്ക്കുക'), 'ml-IN');
+  assert.equal(speechLanguage('मीरा को कोटेशन भेजें'), 'hi-IN');
 });

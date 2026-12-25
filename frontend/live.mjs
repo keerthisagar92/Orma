@@ -25,6 +25,41 @@ export async function call(path, body) {
   return data;
 }
 
+// The free plan's lines for Settings, and a note once four fifths of something is used. usage: from /api/usage.
+const planWords = { updates: ['update', 'updates'], voice_notes: ['voice note', 'voice notes'], spoken: ['reply read aloud', 'replies read aloud'] };
+export function planUse({ used, free, resets }) {
+  const [, month, date] = resets.split('-').map(Number);
+  const reset = `${date} ${['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'][month - 1]}`;
+  const kinds = Object.keys(planWords);
+  const full = kinds.filter(kind => used[kind] >= free[kind]).map(kind => `${free[kind]} free ${planWords[kind][1]}`);
+  const low = kinds.filter(kind => used[kind] < free[kind] && used[kind] >= free[kind] * 0.8).map(kind => {
+    const left = free[kind] - used[kind];
+    return `${left} free ${planWords[kind][left === 1 ? 0 : 1]}`;
+  });
+  const join = list => list.join(', ').replace(/, ([^,]*)$/, ' and $1');
+  return {
+    reset,
+    lines: kinds.map(kind => `${used[kind]} of ${free[kind]} ${planWords[kind][1]}`),
+    notes: [
+      full.length && `You’ve used your ${join(full)} for this month. You can keep going, because Orma is free during testing. Later, you could upgrade for ₹299 a month or wait until ${reset}.`,
+      low.length && `You have ${join(low)} left this month.`,
+    ].filter(Boolean),
+  };
+}
+
+// How many of the latest ten reviewed promises needed no change, and the ten before them. reviews: newest first.
+export function reviewScore(reviews) {
+  const count = list => (list.length ? { right: list.filter(Boolean).length, total: list.length } : null);
+  const last = count(reviews.slice(0, 10));
+  const before = reviews.length >= 20 ? count(reviews.slice(10, 20)) : null;
+  // The short review needs a record: at least five promises, four in five of them right.
+  return { last, before, trusted: Boolean(last) && last.total >= 5 && last.right / last.total >= 0.8 };
+}
+
+// What makes a promise worth opening, even for an owner whose reviews are usually right.
+export const isDoubtful = (promise, questions) => Boolean(promise.added || promise.certainty === 'unclear' || !['owner', 'customer'].includes(promise.owed_by)
+  || (promise.date_text && !promise.due_date) || (questions.length && !promise.due_date));
+
 // One row for everything open, in the order the owner should look at it. Ranks match the demo: 0-3 are the owner's, 4 is waiting.
 export const messageWords = message => ({
   accept: 'Said yes to the proposal', decline: 'Said no to the proposal', message: message.text, call: 'Asked you to call them', report: 'Reported this page',
@@ -49,6 +84,8 @@ export function livePriorities({ customers, deals, promises, nextSteps, messages
     let [rank, label] = !due ? [3, 'No date'] : due < today ? [0, 'Overdue'] : due === today ? [2, 'Today'] : [3, 'Upcoming'];
     if (promise.owed_by === 'customer') [rank, label] = due && due <= today ? [2, 'Follow up'] : [4, 'Waiting'];
     let reason = step?.reason ?? `${promise.owed_by === 'customer' ? 'Your customer agreed to this' : 'You agreed to this'}${promise.deal_title ? ` for ${promise.deal_title}` : ''}.`;
+    const waiting = promises.find(other => isOpen(other) && other.after_id === promise.id);
+    if (waiting && promise.owed_by === 'owner') reason = `${waiting.owed_by === 'customer' ? 'Your customer' : 'Your next step'} is waiting for this: “${waiting.promise_text}”.`;
     if (step?.sent_at) [rank, label, reason] = [4, 'Waiting', `You sent a follow-up.${step.check_at ? ` Orma checks again on ${shortDay(step.check_at)}.` : ''}`];
     else if (step?.action === 'wait') [rank, label] = [4, 'Waiting'];
     if (promise.after_id && promise.after_status !== 'kept') {
@@ -60,7 +97,7 @@ export function livePriorities({ customers, deals, promises, nextSteps, messages
     rows.push({ rank, label, action: promise.promise_text, reason, due, id: promise.customer_id, name: promise.customer_name });
   }
   for (const deal of deals) {
-    if (deal.status === 'needs_you' && !deal.open_promises && deal.why.startsWith('No news')) {
+    if (deal.status === 'needs_you' && deal.why.startsWith('No news')) {
       rows.push({ rank: 3, label: 'Quiet', action: dealTitle(deal), reason: deal.why, due: '', id: deal.customer_id, name: nameOf(customers.find(customer => customer.id === deal.customer_id)) });
     }
   }
@@ -73,12 +110,13 @@ export function groupByCustomer(data) {
   const find = (item, needsDeal) => {
     const same = groups.filter(group => group.person === item.person && group.company === item.company);
     let group = same.find(entry => !item.deal || !entry.deal || entry.deal === item.deal);
-    if (!group && (needsDeal || !same.length)) groups.push(group = { person: item.person, company: item.company, deal: null, promises: [], details: [], news: [] });
+    if (!group && (needsDeal || !same.length)) groups.push(group = { person: item.person, company: item.company, deal: null, promises: [], details: [], news: [], scope: [] });
     group ??= same[0];
     group.deal ??= item.deal ?? null;
     return group;
   };
   for (const promise of data.promises) find(promise, true).promises.push(promise);
+  for (const part of data.scope ?? []) find(part, true).scope.push(part);
   for (const news of data.deal_news) find(news, true).news.push(news);
   for (const detail of data.details) find(detail, false).details.push(detail);
   return groups;
