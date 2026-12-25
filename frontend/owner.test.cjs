@@ -119,6 +119,21 @@ async function exercise(browser,width){
   await page.locator(".tour").waitFor();
   await click("Skip guide");
   await see("Set up my business");
+  // Company names stay whole, spacing and capitals do not split a company, and deal totals add up.
+  saved.business={owner:'Mira',name:'Example',industry:'Photography'};
+  const client=(id,name,company)=>({id,name,company,details:[],memory:[]});
+  const deal=(id,customer_id,value_text)=>({id,customer_id,title:'Album '+id,status:'closed',outcome:'won',value_text,scope:[]});
+  saved.customers=[client('c1','Asha','Sunrise Homes'),client('c2','Ravi','sunrise  homes')];
+  saved.deals=[deal('d1','c1','₹1,20,000'),deal('d2','c2','INR 500.50')];
+  await page.goto('http://localhost:9978/?companies=1#customers');
+  await click('Companies');
+  await see('Sunrise Homes');
+  await see('2 contacts ›');
+  await page.getByText('Sunrise Homes',{exact:true}).click();
+  await page.getByText('Total deal value ₹1,20,500.5').waitFor();
+  await fits();
+  await click('Deals');
+  await page.getByRole('button',{name:'Completed 2 · ₹1,20,500.5'}).waitFor();
   assert.deepEqual(errors,[]);
   console.log(width,'owner flow passed');
   await page.close();

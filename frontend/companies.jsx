@@ -2,8 +2,8 @@ import React, {useState} from "react";
 
 export function total(deals) {
   const amounts = deals.map(d => String(d.value ?? "").trim());
-  if (!amounts.length || amounts.some(v => !/^(?:₹|INR)s*(?:d+|d{1,3}(?:,d{2})*,d{3}|d{1,3}(?:,d{3})+)(?:.d{1,2})?$/i.test(v))) return null;
-  const sum = amounts.reduce((n,v) => n + Math.round(Number(v.replace(/[^d.]/g,""))*100),0);
+  if (!amounts.length || amounts.some(v => !/^(?:₹|INR)\s*(?:\d+|\d{1,3}(?:,\d{2})*,\d{3}|\d{1,3}(?:,\d{3})+)(?:\.\d{1,2})?$/i.test(v))) return null;
+  const sum = amounts.reduce((n,v) => n + Math.round(Number(v.replace(/[^\d.]/g,""))*100),0);
   return Number.isSafeInteger(sum) ? "₹"+(sum/100).toLocaleString("en-IN") : null;
 }
 
@@ -13,7 +13,7 @@ export function Directory({people, deals, tasks, open, history, children}) {
   const [selected,select] = useState("");
   const groups = new Map();
   for (const person of people) {
-    const name = person.company?.trim().replace(/s+/g," ");
+    const name = person.company?.trim().replace(/\s+/g," ");
     if (!name) continue;
     const key = name.toLowerCase();
     if (!groups.has(key)) groups.set(key,{name,key,contacts:[]});
