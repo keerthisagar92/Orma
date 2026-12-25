@@ -63,8 +63,8 @@ export function Brief({rows,open,done}) {
       <h2>{urgent ? urgent+" "+(urgent===1?"item needs":"items need")+" your attention" : "You’re caught up for today"}</h2>
     </div></div>
     {!!rows.length && <Counts rows={rows}/>}
-    {!!rows.length && <div className="actions">{["All","Your next steps","Waiting"].map(f=>
-      <button key={f} className="plain" aria-pressed={filter===f} onClick={()=>{setFilter(f);expand(false)}}>{f}</button>)}</div>}
+    {!!rows.length && <div className="filters">{["All","Your next steps","Waiting"].map(f=>
+      <button key={f} aria-pressed={filter===f} onClick={()=>{setFilter(f);expand(false)}}>{f}</button>)}</div>}
     {(expanded?shown:shown.slice(0,4)).map(r=>
       <div className="priority-row" key={(r.promiseId??r.id)+r.action+r.label}><button className="priority" onClick={()=>open(r.id)}>
         <span className={"tag rank"+r.rank}>{r.label}{r.lateDays>0 && " \u00b7 "+r.lateDays+(r.lateDays===1?" day":" days")+(r.label==="Overdue"?"":" late")}</span>
@@ -398,7 +398,7 @@ export function Guide({close,industry}) {
 function Counts({rows}){
   const count=(...labels)=>rows.filter(row=>labels.includes(row.label)).length;
   const overdue=count("Overdue");
-  return <p className="counts">{count("Today","Overdue","Follow up","Check status")} due today{overdue>0 && " ("+overdue+" overdue)"} · {count("Waiting","On hold")} waiting · {count("Upcoming","No date","Quiet")} pending</p>;
+  return <p className="counts"><span>{count("Today","Overdue","Follow up","Check status")} due today{overdue>0 && " ("+overdue+" overdue)"}</span> <span>{count("Waiting","On hold")} waiting</span> <span>{count("Upcoming","No date","Quiet")} pending</span></p>;
 }
 export function Week({items,today}) {
   const open = items.flatMap(x => x.tasks).filter(t => !t[4]);

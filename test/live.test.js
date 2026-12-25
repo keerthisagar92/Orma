@@ -30,12 +30,10 @@ test('a promise that waits for another is on hold, and comes back for review whe
   assert.deepEqual(rows.map(row => `${row.label}:${row.action}`), ['Review:late', 'Review:dropped', 'Upcoming:ready', 'On hold:hold']);
 });
 
-test('the short review needs five reviews with four in five right, and opens doubtful items', () => {
+test('the review score covers the last ten and the ten before, and doubtful items open in full', () => {
   const yes = n => Array(n).fill(true);
-  assert.equal(reviewScore([]).trusted, false);
-  assert.equal(reviewScore(yes(4)).trusted, false);
-  assert.equal(reviewScore([false, ...yes(4)]).trusted, true);
-  assert.equal(reviewScore([false, false, ...yes(4)]).trusted, false);
+  assert.equal(reviewScore([]).last, null);
+  assert.deepEqual(reviewScore([false, ...yes(4)]).last, { right: 4, total: 5 });
   assert.deepEqual(reviewScore([...yes(10), ...Array(10).fill(false)]).before, { right: 0, total: 10 });
   const clear = { owed_by: 'customer', certainty: 'firm', date_text: 'Friday', due_date: '2027-01-01' };
   assert.equal(isDoubtful(clear, []), false);

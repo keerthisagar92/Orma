@@ -48,7 +48,7 @@ await suggest('Ask about everything').click();assert.equal(await page.locator('.
 async function tell(text){await nav('Home');await page.getByLabel('Update or question').fill(text);await click('Review update')}
 const bar=page.locator('.save-bar'),saved=()=>bar.waitFor({state:'detached'});
 // The first tap on Done can be put back.
-await nav('Home');const rows=await page.locator('.priority').count();
+await nav('Home');await page.locator('.priority').first().waitFor();const rows=await page.locator('.priority').count();
 await page.locator('.quick-done').first().click();await see(/^Done: /);assert.ok(await page.locator('.priority').count()<=rows);
 await page.locator('.toast.undo').click();await see('Undone. It is open again.');
 // Two promises and one finished task are saved with one tap.
@@ -57,7 +57,7 @@ await see('Check the details');assert.equal((await bar.innerText()).trim(),'Save
 await page.locator('.review input[type=checkbox]').first().uncheck();await page.waitForFunction(()=>/\(3\)/.test(document.querySelector('.save-bar').innerText));
 await page.locator('.review input[type=checkbox]').first().check();await click('Save all (4)');await saved();await fits();
 // A missing answer in one part stops everything, so nothing is half saved.
-await tell('Meera will send the tile sample tomorrow. Arun will send the drawings tomorrow.');await page.locator('.review [name="p0.text"]').last().fill('');
+await tell('Meera will send the tile sample tomorrow. Arun will send the drawings tomorrow.');await page.getByRole('button',{name:'Edit: Send the drawings'}).click();await page.locator('.review [name="p0.text"]').last().fill('');
 await click('Save all (2)');await page.waitForTimeout(300);assert.equal(await page.locator('.review .promise').count(),0);
 await page.locator('.review [name="p0.text"]').last().fill('Send the drawings');await click('Save all (2)');await saved();
 await tell('Meera asked for a quote by Friday, please draft a reply.');await see('They asked: Send a quote');await see(/can’t draft a reply/);
@@ -66,8 +66,13 @@ await tell('Rohan visited the showroom');await see(/fixed rules/);
 // A due date can be tried early. The follow-up waits for the owner, and one tap moves the date.
 await nav('Customers');await page.locator('.row').filter({hasText:'Meera Nair'}).first().click();
 const wait=page.locator('.promise').filter({has:page.getByRole('heading',{name:'Send measurements'})});
-await wait.getByRole('button',{name:/^See what happens/}).click();await wait.getByLabel('Draft message (not sent)').waitFor();await wait.getByRole('button',{name:'I sent it'}).click();await wait.getByText(/You sent this/).waitFor();
-await wait.getByRole('button',{name:'In 2 days'}).click();await see(/^Moved to/);await fits();
+assert.equal(await page.getByRole('button',{name:/^Ask about this$/}).count(),0);await wait.getByRole('button',{name:/^More/}).click();await wait.getByRole('button',{name:/^See what happens/}).click();await wait.getByLabel('Draft message (not sent)').waitFor();await wait.getByRole('button',{name:'I sent it'}).click();await wait.getByText(/You sent this/).waitFor();
+await wait.getByRole('button',{name:/^Move date/}).click();await wait.getByRole('button',{name:'In 2 days'}).click();await see(/^Moved to/);await fits();
+// Buttons look small, but on a phone the area that takes the tap is still 44px. One solid button a screen.
+const sizes=await page.locator('main button:is(.primary,.outline,.plain)').evaluateAll(list=>list.filter(el=>el.getClientRects().length).map(el=>[el.innerText,el.classList.contains('primary'),el.offsetHeight,parseFloat(getComputedStyle(el,'::after').height)||el.offsetHeight]));
+assert.ok(sizes.length>5);for(const [name,,height,tap] of sizes)assert.ok(height<=40||/\n|.{26}/.test(name),name+' is '+height);
+if(page.viewportSize().width<=850)for(const [name,,,tap] of sizes)assert.ok(tap>=42,name+' tap area '+tap);
+assert.equal(sizes.filter(size=>size[1]).length,1);
 // The customer's side, and their answer coming back.
 await page.getByText(/^Share a page with/).click();await click('Create the link');await click('Preview shared page');await page.getByRole('heading',{name:'Hi, Meera'}).waitFor();await fits();
 await click('Yes, go ahead');await see(/Waiting for Anu/);await page.getByRole('button',{name:/^Back to/}).click();await click('Record their yes');await see('Saved. This deal is in progress.');
@@ -100,21 +105,21 @@ const name=path==='/'?'/index.html':path;
 if(!['/index.html','/style.css','/app.js','/inter.woff2'].includes(name))return route.abort();
 return route.fulfill({path:'../public'+name});
 });
-async function open(){await page.goto('http://localhost:9898/?invite=sample')}
+async function open(){await page.goto('http://localhost:9898/')}
 await open();await click('Try the demo');await click('Explore Orma');
 await page.locator('.brief').waitFor();await fits();
 // Each action is counted once in a visit, without any words.
 await page.locator('.quick-done').first().click();await page.getByText(/^Done: /).waitFor();await page.locator('.quick-done').first().click();await page.waitForTimeout(300);
 assert.deepEqual(counted.map(item=>item.action),['started demo','updated promise']);assert.equal(new Set(counted.map(item=>item.session)).size,1);assert.deepEqual(Object.keys(counted[1]),['session','action']);
 await open();await click('Sign in');
-assert.match(await page.getByRole('link',{name:/Sign in with Google/}).getAttribute('href'),/invite=sample/);
+assert.match(await page.getByRole('link',{name:/Sign in with Google/}).getAttribute('href'),/^\/auth\/google\?$/);
 assert.equal(await page.getByRole('checkbox').count(),0);
 await click('Create an account');
 const join=page.getByRole('button',{name:/Sign up with Google/});
 assert.ok(await join.isDisabled());await fits();
 await page.getByRole('checkbox').check();
 const sent=page.waitForRequest(/\/auth\/google/);await join.click();
-assert.match((await sent).url(),/invite=sample&agreed=2026-/);
+assert.match((await sent).url(),/\/auth\/google\?agreed=2026-/);
 await open();await click('Create account');
 await page.getByText(/^Privacy Policy:/).click();await page.getByText('What Orma saves:').waitFor();
 await page.getByText('Terms',{exact:true}).click();await fits();

@@ -17,7 +17,7 @@ const apiKey = env('OPEN_APIKEY');
 const baseUrl = env('ORMA_URL').replace(/\/$/, '');
 const readerModel = 'gpt-6-luna';
 const sources = ['whatsapp', 'email', 'call', 'in_person'];
-const required = ['OPEN_APIKEY', 'DATABASE_URL', 'ORMA_URL', 'GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET', 'ORMA_CONTACT_EMAIL', 'ORMA_INVITE_CODE'];
+const required = ['OPEN_APIKEY', 'DATABASE_URL', 'ORMA_URL', 'GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET', 'ORMA_CONTACT_EMAIL'];
 const speakerRules = {
   customer: 'The customer wrote this message, so “I” means the customer and “you” means the owner. One exception, because owners also paste their own notes: if it talks about the customer from outside, by name or as he, she or they, such as “Meera asked for a quote by Friday”, the owner wrote it. Then “I” means the owner, what Meera asked for is her request, and person is “Meera” on every item about her.',
   owner: 'The owner wrote this update, so “I” means the owner, except inside words quoted from the customer. What the owner says they want, need, have, plan, or are going to do, or should do, is the owner’s firm promise, in any language: “I want to give a quote by Wednesday” means the owner will give a quote. This comes before the rule about wishes. Wanting someone else to act, or wanting a result, is still only a wish: “I want the customer to pay” and “I want more orders” are not items.',
@@ -52,7 +52,7 @@ if (missing.length) {
   createPlanner(env('DATABASE_URL'), openai, { perPerson: limits.ORMA_AI_PER_PERSON, perDay: limits.ORMA_AI_PER_DAY, spokenPerPerson: limits.ORMA_SPOKEN_PER_PERSON, spokenPerDay: limits.ORMA_SPOKEN_PER_DAY, track })
     .then(async value => {
       auth = createAuth(value.pool, {
-        clientId: env('GOOGLE_CLIENT_ID'), clientSecret: env('GOOGLE_CLIENT_SECRET'), baseUrl, inviteCode: env('ORMA_INVITE_CODE'),
+        clientId: env('GOOGLE_CLIENT_ID'), clientSecret: env('GOOGLE_CLIENT_SECRET'), baseUrl,
         maxPeople: limits.ORMA_MAX_PEOPLE,
       });
       planner = value;
@@ -741,7 +741,7 @@ const server = createServer(async (request, response) => {
       const asked = new URLSearchParams(query);
       // A link on another site must not be able to agree for someone, so the tick only counts from Orma's own page.
       const agreed = request.headers['sec-fetch-site'] === 'same-origin' ? asked.get('agreed') : null;
-      const { location, cookie } = auth.start(asked.get('invite') ?? '', agreed);
+      const { location, cookie } = auth.start(agreed);
       response.writeHead(302, { Location: location, 'Set-Cookie': cookie });
       return response.end();
     }

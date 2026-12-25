@@ -58,11 +58,10 @@ export function reviewScore(reviews) {
   const count = list => (list.length ? { right: list.filter(Boolean).length, total: list.length } : null);
   const last = count(reviews.slice(0, 10));
   const before = reviews.length >= 20 ? count(reviews.slice(10, 20)) : null;
-  // The short review needs a record: at least five promises, four in five of them right.
-  return { last, before, trusted: Boolean(last) && last.total >= 5 && last.right / last.total >= 0.8 };
+  return { last, before };
 }
 
-// What makes a promise worth opening, even for an owner whose reviews are usually right.
+// What makes a promise worth opening in full in the review.
 export const isDoubtful = (promise, questions) => Boolean(promise.added || promise.certainty === 'unclear' || !['owner', 'customer'].includes(promise.owed_by)
   || (promise.date_text && !promise.due_date) || (questions.length && !promise.due_date));
 

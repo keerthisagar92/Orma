@@ -1,6 +1,6 @@
 /* Only what the live site needs on top of the demo's styles. */
 [hidden] { display: none !important; }
-a.primary, a.outline, a.plain { display: inline-flex; align-items: center; justify-content: center; gap: 10px; min-height: 46px; padding: 13px 19px; border-radius: 11px; font-size: 14px; font-weight: 600; text-decoration: none; color: inherit; }
+a.primary, a.outline, a.plain { display: inline-flex; align-items: center; justify-content: center; gap: 10px; font-weight: 600; text-decoration: none; color: inherit; }
 a.primary { background: var(--green); color: #fff; }
 a.outline { border: 1px solid #b4c3b7; }
 a.plain { text-decoration: underline; padding-inline: 9px; }
@@ -18,13 +18,13 @@ button:disabled { opacity: .55; cursor: not-allowed; }
 fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
 .workspace select { display: block; width: 100%; font: inherit; font-weight: 400; background: #fff; color: inherit; border: 1px solid #bac8bc; border-radius: 10px; padding: 12px; margin: 7px 0 17px; }
 .workspace details { margin: 12px 0; }
-summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; font-size: 14px; font-weight: 600; text-decoration: underline; }
-.deal { margin: 22px 0; padding: 18px; border: 1px solid var(--line); border-radius: 18px; }
+summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; font-size: 14px; font-weight: 600; }
+.deal { margin: 18px 0; padding: 18px; background: #fffefb; border: 1px solid var(--line); border-radius: 18px; }
 .draft { margin: 14px 0; padding: 12px 14px; border-left: 3px solid var(--green); background: #fff; }
 .draft p { white-space: pre-wrap; margin: 6px 0 0; }
 .notice { padding-left: 20px; color: #51645c; font-size: 14px; }
 .notice li + li { margin-top: 10px; }
-.results { scroll-margin-top: 20px; }
+.results { scroll-margin-top: 76px; }
 h1:focus { outline: none; }
 @media (max-width: 480px) { .pair { grid-template-columns: 1fr; } }
 .workspace .error { color: #8d2f22; }
@@ -65,11 +65,11 @@ aside button { white-space: nowrap; }
 .voice-progress strong{font-size:13px;margin-right:auto}
 .voice-progress span{height:28px;gap:3px}
 .voice-progress i{display:block;width:3px;background:#f1cc8b;border-radius:8px}
-.voice-progress small{display:block;color:#f6f5ed;text-transform:none;font-size:11px;letter-spacing:normal;margin-top:4px}
+.voice-progress small{display:block;color:#f6f5ed;font-size:12px;margin-top:4px}
 .voice-progress button,.orma-chat .voice-progress button{background:#ffffff18;color:white;font-size:12px;padding:8px;min-height:34px}
 @media(max-width:1100px){.guide-layout{grid-template-columns:minmax(0,1fr);gap:4px}}
 @media(max-width:600px){
-.live-sidebar nav button{font-size:11px;padding:7px 2px}
+.live-sidebar nav button{font-size:12px;padding:7px 2px}
 .live-sidebar nav button:nth-child(2){flex:1.35}
 .live-work .content{padding-top:18px}
 .orma-chat header{padding:8px;gap:4px;font-size:14px}
@@ -103,17 +103,46 @@ aside button { white-space: nowrap; }
 .live-work .content .plan-note { margin: 0 0 16px; padding: 12px 16px; border: 1px solid #d9e2d4; border-radius: 12px; background: #f4f7f0; color: #33463d; font-size: 14px; }
 .priority-row{display:flex;align-items:center;gap:10px;border-top:1px solid #e2e7dc}
 .priority-row .priority{border-top:0;min-width:0;flex:1}
-body .quick-done{flex:none;min-height:44px;padding:8px 12px;font-size:13px}
+body .quick-done{flex:none}
 .quick-dates{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:12px 0}
 .quick-dates>span:first-child{font-size:14px;font-weight:600}
-body .quick-dates button{padding:8px 12px;font-size:14px}
-.save-bar{position:sticky;bottom:16px;z-index:12;margin:16px 0;width:fit-content;max-width:100%}
-body .save-bar .primary{box-shadow:0 6px 22px #173e3345}
+.save-bar{position:sticky;bottom:0;z-index:12;margin:16px 0;padding:10px 0;background:#f7f8f4;border-top:1px solid var(--line)}
 .results form{margin:0}
 .toast-wrap{display:flex;justify-content:center;align-items:stretch;gap:8px}
 .toast.undo{flex:none;width:auto;font-weight:700;text-decoration:underline}
-@media(max-width:600px){.save-bar{bottom:calc(86px + env(safe-area-inset-bottom))}}
 .demo-offer{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 18px;background:#e9f1e2}
 .demo-offer p,.demo-offer .actions{margin:0}
 .shared-back{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;padding:12px 5%;background:#233d36;color:#f3f8ee;font-size:14px}
 .live-work:has(.save-bar)~.toast-wrap{inset:12px 10px auto}
+/* Buttons look small, and on a touch screen the area that takes the tap stays 44px. */
+.filters{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;margin:10px 0;padding:5px 3px}
+.filters button{flex:none;min-height:34px;padding:5px 12px;border:1px solid #c6d3c6;border-radius:999px;background:#fffef8;font-size:14px;white-space:nowrap}
+.filters button[aria-pressed=true]{background:#dcebd6;border-color:#285745;color:#1c4333}
+.actions{gap:8px}
+.actions .plain svg{width:16px;height:16px;transition:rotate .16s}
+.actions [aria-expanded=true] svg{rotate:180deg}
+summary{list-style:none;gap:8px;width:fit-content}
+summary::-webkit-details-marker{display:none}
+summary::after{content:"";width:7px;height:7px;margin-bottom:4px;border:solid;border-width:0 2px 2px 0;transform:rotate(45deg)}
+details[open]>summary::after{margin-bottom:-4px;transform:rotate(225deg)}
+.promise>.actions{margin:10px 0 0}
+.promise-options{padding-top:4px}
+.promise-options .link-promise{margin-bottom:12px}
+/* Lines, not boxes, between the promises in a deal. */
+.deal article:not(.page-message){margin:0;padding:14px 0;border:0;border-top:1px solid var(--line);border-radius:0;background:none;box-shadow:none}
+.deal h2{margin:4px 0 6px;font-size:18px}
+.deal>.section-heading h2{font-size:21px}
+.deal .hint,.found .hint{margin:4px 0 8px}
+.found-short .check{margin:4px 0}
+.found>.hint{padding-left:30px}
+@media(max-width:850px),(pointer:coarse){
+body :is(button,a):is(.primary,.outline,.danger,.plain){min-height:36px}
+:is(button,a):is(.primary,.outline,.danger,.plain),.filters button,.customer-tabs button{position:relative}
+:is(button,a):is(.primary,.outline,.danger,.plain)::after,.filters button::after,.customer-tabs button::after{content:"";position:absolute;inset:-4px 0}
+}
+@media(max-width:850px){
+.workspace h1{font-size:28px}
+.live-sidebar{position:sticky;top:0;z-index:14;min-height:64px;padding-right:76px}
+.save-bar{bottom:calc(60px + env(safe-area-inset-bottom));margin-inline:-4.4%;padding-inline:4.4%}
+.live-work:has(.save-bar)~.toast-wrap,.live-work:has(+.orma-chat)~.toast-wrap,.live-work~.orma-chat~.toast-wrap{top:72px}
+}

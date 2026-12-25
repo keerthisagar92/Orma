@@ -10,7 +10,7 @@ export function readCookies(request) {
   return Object.fromEntries((request.headers.cookie ?? '').split(';').map(part => part.trim().split('=')));
 }
 
-export function createAuth(pool, { clientId, clientSecret, baseUrl, inviteCode, maxPeople }) {
+export function createAuth(pool, { clientId, clientSecret, baseUrl, maxPeople }) {
   const redirectUri = `${baseUrl}/auth/callback`;
   const secure = baseUrl.startsWith('https:') ? '; Secure' : '';
   const cookie = (name, value, maxAge) => `${name}=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${secure}`;
@@ -23,7 +23,7 @@ export function createAuth(pool, { clientId, clientSecret, baseUrl, inviteCode, 
   return {
     clearSession: cookie('orma_session', '', 0),
     // agreed is the version of the notice the person ticked on the sign-up page, if any.
-    start(invite, agreed) {
+    start(agreed) {
       const state = randomBytes(24).toString('base64url');
       const verifier = randomBytes(48).toString('base64url');
       const url = new URL('https://accounts.google.com/o/oauth2/v2/auth');
@@ -31,13 +31,13 @@ export function createAuth(pool, { clientId, clientSecret, baseUrl, inviteCode, 
         client_id: clientId, redirect_uri: redirectUri, response_type: 'code', scope: 'openid email',
         state, code_challenge: hash(verifier), code_challenge_method: 'S256', prompt: 'select_account',
       });
-      return { location: url.href, cookie: cookie('orma_login', `${state}.${verifier}.${hash(invite)}.${agreed === noticeVersion ? 'agreed' : ''}`, 600) };
+      return { location: url.href, cookie: cookie('orma_login', `${state}.${verifier}.${agreed === noticeVersion ? 'agreed' : ''}`, 600) };
     },
     // Returns the cookies for a new session, null when the sign-in cannot be trusted,
-    // or why a new person cannot join: no invite link, or Orma is full.
+    // or 'full' as the reason a new person cannot join.
     async finish(request) {
       const query = new URL(request.url, baseUrl).searchParams;
-      const [state, verifier, invite, ticked] = (readCookies(request).orma_login ?? '').split('.');
+      const [state, verifier, ticked] = (readCookies(request).orma_login ?? '').split('.');
       if (!state || !verifier || query.get('state') !== state || !query.get('code')) return null;
       const response = await fetch('https://oauth2.googleapis.com/token', {
         method: 'POST',
@@ -58,7 +58,6 @@ export function createAuth(pool, { clientId, clientSecret, baseUrl, inviteCode, 
       let { rows: [user] } = await pool.query(
         'UPDATE orma_users SET email = $2 WHERE google_sub = $1 RETURNING id, false AS is_new', [claims.sub, claims.email]);
       if (!user) {
-        if (invite !== hash(inviteCode)) return { refused: 'invite' };
         // shortcut: people joining in the same instant can pass the cap by a few; lock the table if that ever matters.
         user = (await pool.query(
           `INSERT INTO orma_users (id, google_sub, email)

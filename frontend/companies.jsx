@@ -70,7 +70,7 @@ function ContactHistory({render}) {
 
 // One form for a new customer, a new deal, or both. customer is set when it opens from their page, and start holds what was typed.
 // save gets a reader for the boxes and the saved customer the owner chose, if any.
-export function AddForm({customers,customer,start,price,sample,save,asUpdate}) {
+export function AddForm({customers,customer,newDeal,start,price,sample,save,asUpdate}) {
   const label=p=>[p.name,p.company].filter(Boolean).join(", ");
   const [picked,pick]=useState(()=>{
     if(customer) return customer;
@@ -86,6 +86,7 @@ export function AddForm({customers,customer,start,price,sample,save,asUpdate}) {
     const read=name=>String(fields.get(name)??"").trim();
     setError("");
     if(!picked && !read("name") && !read("company")) return setError("Add their name or company first.");
+    if(newDeal && !read("title")) return setError("Enter what they are buying.");
     if(read("value") && !read("title")) return setError("Add what they are buying, so the price has a deal.");
     const known=picked||checked ? [] : similarCustomers(customers,{name:read("name"),company:read("company")});
     setSame(known);
@@ -94,12 +95,21 @@ export function AddForm({customers,customer,start,price,sample,save,asUpdate}) {
     try { await save(read,picked?.id??id); }
     catch(problem){ setError(problem.message); setBusy(false); }
   }
-  return <><h1 tabIndex={-1}>{picked||start?.deal?"New deal":"Add a customer"}</h1>
+  return <><h1 tabIndex={-1}>{picked||newDeal||start?.deal?"New deal":"Add a customer"}</h1>
     <form ref={form} onInput={()=>setSame([])} onSubmit={event=>{event.preventDefault();send()}}>
-      {picked ? <p>For <strong>{label(picked)}</strong>{!customer && <button type="button" className="plain" onClick={()=>pick(null)}>Someone else</button>}</p> : <>
+      {newDeal && customers.length>0 && <label>Customer
+        <select value={picked?.id ?? ""} onChange={event=>{
+          pick(customers.find(item=>String(item.id)===event.target.value) ?? null);
+          setSame([]); setError("");
+        }}>
+          <option value="">Add a new customer</option>
+          {customers.map(item=><option key={item.id} value={item.id}>{label(item)}</option>)}
+        </select>
+      </label>}
+      {picked ? !newDeal && <p>For <strong>{label(picked)}</strong>{!customer && <button type="button" className="plain" onClick={()=>pick(null)}>Someone else</button>}</p> : <>
         <label>Name<input name="name" maxLength={60} defaultValue={start?.name}/></label>
         <label>Company (optional)<input name="company" maxLength={60} defaultValue={start?.company}/></label></>}
-      <label>What are they buying?{!picked && " (optional)"}<input name="title" required={!!picked} maxLength={60} defaultValue={start?.title} placeholder="Such as kitchen design"/></label>
+      <label>What are they buying?{!picked && !newDeal && " (optional)"}<input name="title" required={!!picked || newDeal} maxLength={60} defaultValue={start?.title} placeholder="Such as kitchen design"/></label>
       {price}{!picked && sample}
       {!same.length && <button className="primary" disabled={busy}>{busy?"Saving…":"Save"}</button>}
     </form>

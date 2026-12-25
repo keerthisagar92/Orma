@@ -52,7 +52,7 @@ The AI reads, suggests and drafts. It cannot save, close a deal or send anything
 | Reminders | `pg-boss`, a job queue inside Postgres | A promise and its reminder are saved together, or not at all |
 | Reading, planning and answers | OpenAI `gpt-6-luna` through the Responses API, with a fixed JSON format and `store: false` | Code can check every field |
 | Voice | Sarvam AI `saaras:v4` for listening and `bulbul:v4-flash` for speaking | Speech in Indian languages |
-| Sign-in | Google sign-in with PKCE, and an invite link | No passwords to keep |
+| Sign-in | Google sign-in with PKCE | No passwords to keep |
 | Usage counts | PostHog | Counts actions, never message text. Demo visits send `started demo` and `used demo` with an `action` |
 | Hosting | Railway | Runs the server and its reminders all the time |
 
@@ -103,7 +103,6 @@ Never put real values in this repository.
 | `ORMA_URL` | Yes | The app's own address, such as `http://localhost:3000` |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Yes | Google sign-in key. Its redirect address is `ORMA_URL` + `/auth/callback` |
 | `ORMA_CONTACT_EMAIL` | Yes | Shown in the privacy notice |
-| `ORMA_INVITE_CODE` | Yes | New people join through `ORMA_URL/?invite=<code>` |
 | `SARVAM_API_KEY` | No | Turns on voice |
 | `BREVO_API_KEY`, `ORMA_EMAIL_FROM` | No | Turn on the 9:15 am email of what is due. The second is the sender address confirmed in Brevo |
 | `POSTHOG_KEY`, `POSTHOG_HOST` | No | Turns on usage counts |
