@@ -21,6 +21,7 @@ This is a student project in testing. Please use made-up messages only.
 - `src/` – the server: `server.js` (pages, routes and AI reading), `planner.js` (database, reminders and next steps), `deals.js` (deal statuses and customer matching), `auth.js` (Google sign-in), `lessons.js` (learning from corrections).
 - `public/` – the page people see. `app.js` draws each page from the parts in `ui.js`. `mask.js` hides phone numbers and emails, and the server uses it too.
 - `test/` – automatic tests.
+- `frontend/` – a separate clickable demo with made-up data. It is not connected to the live app. Open `frontend/index.html` to try it.
 
 ## Run it
 

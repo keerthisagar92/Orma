@@ -1,0 +1,846 @@
+import { findMemoryRule, learnFromReply, memoryIntent } from "./memory.mjs";
+import { answerQuestion } from "./assistant.js";
+import { draftPromise, localDate } from "./promise-draft.js";
+import React, { useEffect, useState as state } from "react";
+import { createRoot } from "react-dom/client";
+import { AnimatePresence, motion, MotionConfig, useReducedMotion } from "motion/react";
+import { Minus, House, BookOpen, Users, Brain, ArrowRight, ArrowLeft, Mic, Plus, Check, ChevronRight, Lock, Send, Eye, EyeOff, Trash2, Clock, Leaf, RotateCcw, PenLine, CalendarDays, MessageCircle } from "lucide-react";
+import {blocker,choices,priorities} from "./agreements.mjs";
+function Composer({dictate,submit}) {
+  const [text,setText]=state("");
+  const [choice,setChoice]=state("");
+  const value=text.trim();
+  const question=choice ? choice==="question" : /[?？]$|^(what|when|why|who|where|how|which|show|list|any|do i|did i|have i|can you)\b/i.test(value);
+  function edit(next){
+    setText(next);
+    if(!next.trim()) setChoice("");
+  }
+  return <form className="composer" onSubmit={e=>{e.preventDefault();if(value){submit(value,question);edit("")}}}>
+    <div className="compose-line">
+      <input aria-label="Update or question" placeholder="Share an update or ask a question…" value={text} onChange={e=>edit(e.target.value)}/>
+      <button type="button" title="Dictate" aria-label="Dictate" onClick={()=>dictate(words=>edit([value,words].filter(Boolean).join(" ")))}><Mic/></button>
+      {value && <button type="submit" className="primary" aria-label={question?"Ask question":"Review update"} title={question?"Ask question":"Review update"}><ArrowRight/></button>}
+    </div>
+    {value && <div className="intent"><span>{question?"Ask a question":"Review before saving"}</span>
+      <button type="button" onClick={()=>setChoice(question?"update":"question")}>{question?"Use as update":"Ask instead"}</button></div>}
+  </form>
+}
+function Brief({items,today,open}) {
+  const [filter,setFilter]=state("All");
+  const [expanded,expand]=state(false);
+  const rows=priorities(items,today);
+  const urgent=rows.filter(r=>r.rank<=2).length;
+  const shown=rows.filter(r=>filter==="All" || (filter==="Waiting" ? r.rank>=4 : r.rank<4));
+  return <section className="brief">
+    <div className="brief-title"><Elephant/><div>
+      <small>Today’s priorities</small>
+      <h2>{urgent ? urgent+" "+(urgent===1?"item needs":"items need")+" your attention" : "You’re caught up for today"}</h2>
+    </div></div>
+    {!!rows.length && <div className="actions">{["All","Your next steps","Waiting"].map(f=>
+      <button key={f} className="plain" aria-pressed={filter===f} onClick={()=>{setFilter(f);expand(false)}}>{f}</button>)}</div>}
+    {(expanded?shown:shown.slice(0,4)).map(r=>
+      <button key={r.id+r.action+r.label} className="priority" onClick={()=>open(r.id)}>
+        <span className={"tag rank"+r.rank}>{r.label}</span>
+        <span><strong>{r.name} · {r.action}</strong><em>{r.reason}</em></span>
+        <span>{r.due && date(r.due).slice(0,-5)} <ChevronRight size={16}/></span>
+      </button>)}
+    {!shown.length && <p>{rows.length?"Nothing in this view.":"No open promises. Start with a conversation."}</p>}
+    {shown.length>4 && <button className="plain" onClick={()=>expand(!expanded)}>{expanded?"Show fewer":"Show all "+shown.length}</button>}
+  </section>;
+}
+
+function LinkPromise({record,task,change}) {
+  const options=choices(record,task);
+  const blocked=blocker(record,task);
+  if(!options.length && !task[5]) return null;
+  return <div className="link-promise">
+    <label>What needs to happen first?
+      <select value={task[5]||""} onChange={e=>change(e.target.value)}>
+        <option value="">Nothing required</option>
+        {record.tasks.filter(t=>options.includes(t)||t[0]===task[5]).map(t=>
+          <option key={t[0]} value={t[0]}>{t[2]?record.name:"You"} · {t[0]}</option>)}
+      </select>
+    </label>
+    {task[5] && <p>{!blocked?"✓ Prerequisite kept":blocked[4]?"Closed without confirmation. Review this link.":blocked[1]>task[1]?"Date conflict. The prerequisite is due later.":"On hold until this promise is kept."}</p>}
+  </div>
+}
+function Scene() {
+  return <svg className="scene" viewBox="0 0 480 510" aria-hidden="true">
+<defs><clipPath id="arch"><path d="M65 415V194a175 175 0 0 1 350 0v221Z" /></clipPath><linearGradient id="sky" x2="0" y2="1"><stop stopColor="#f5d7ab" /><stop offset="1" stopColor="#fffae2" /></linearGradient></defs>
+<g clipPath="url(#arch)"><path fill="url(#sky)" d="M0 0h480v450H0z" /><circle cx="282" cy="143" r="46" fill="#e78d53" />
+<path d="M0 237Q85 171 199 222T480 175V430H0" fill="#c4c9a5" /><path d="M0 256Q90 200 228 262T500 193V430H0" fill="#89a48b" />
+<path d="M0 291Q148 247 263 291L480 252V440H0" fill="#e3e4c8" />
+{[...Array(14)].map((_, i) => <path key={i} stroke="#fffbe5" strokeWidth="2" d={"M" + (120 + i * 79 % 224) + " " + (302 + i * 6) + "h" + (20 + i % 4 * 14)} />)}
+<path d="M300 296v-48l39-32 33 32h43v48" fill="#fff1ca" /><path d="M285 253l51-41h65l48 41h-81l-32-30-37 30" fill="#ad5839" /><path d="M321 296v-36h19v36m38-11v-21h20v21" fill="#315847" />
+<g fill="#1f5746">{[0, 1, 2, 3, 4, 5, 6, 7].map((i) => <path key={i} transform={"translate(106 147) rotate(" + i * 45 + ")"} d="M0 0Q34-46 105-5Q65-15 41-6L45-15 32-5Z" />)}<path d="M110 145Q61 226 81 347H58Q55 205 110 145M423 270Q324 341 257 348L445 440Z" /></g>
+<path d="M178 121q10-4 17 6 3-11 16-12m-7-21q8-4 14 4 3-9 13-10" stroke="#355747" strokeWidth="3" fill="none" /></g>
+<ellipse cx="247" cy="432" rx="223" ry="23" fill="#dddbbe" />
+<g fill="#296347">{[0, 1, 2, 3, 4].map((i) => <path key={i} fill={i % 2 ? "#54835c" : "#174738"} transform={"translate(94 365) rotate(" + (i * 31 - 66) + ")"} d="M0 0Q-43-54 2-122Q42-50 0 0" />)}</g>
+<path d="M49 345h90l-13 83H63Z" fill="#bb603e" /><path d="M45 340h98v17H45" fill="#dc8453" />
+<path d="M138 442l52-68 176 17-36 73Z" fill="#194737" /><path d="M146 433l46-61q47-8 80 10 49-5 91 6l-39 67q-38-13-88-6-43-22-90-16" fill="#fff9e6" stroke="#c6b590" strokeWidth="2" />
+<path d="M272 382l-36 67m-44-52 49 5m-57 6 48 5m56-12 48 6m-54 5 43 6" stroke="#b9b597" strokeWidth="2" />
+<path d="M273 441l72-51" stroke="#bd7132" strokeWidth="7" />
+<path d="M418 371c53-23 40 44-2 30" stroke="#fcf1d2" strokeWidth="10" fill="none" /><path d="M356 359h71q0 70-36 70t-35-70" fill="#fff4db" /><ellipse cx="391" cy="359" rx="35" ry="8" fill="#804927" stroke="#fff4db" strokeWidth="4" />
+</svg>;
+}
+const nav = { Home: House, Deals: BookOpen, Customers: Users, Memory: Brain };
+import {industries,workspace} from "./industries.mjs";
+const money = (n) => n ? "₹" + Number(n).toLocaleString("en-IN") : "Price pending";
+const date = (d) => (/* @__PURE__ */ new Date(d + "T12:00")).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+const overviewEntrance = {
+  hidden: {},
+  visible: { transition: { delayChildren: 0.06, staggerChildren: 0.09 } }
+};
+const panelEntrance = {
+  hidden: { opacity: 0, y: 14 },
+  visible: { opacity: 1, y: 0, transition: { duration: 0.34, ease: "easeOut" } }
+};
+
+function OrmaChat({open,setOpen,conversation,ask,question,setQuestion,dictate}) {
+  const trigger=React.useRef(null);
+  const input=React.useRef(null);
+  const log=React.useRef(null);
+  function close(){
+    setOpen(false);
+    trigger.current?.focus({preventScroll:true});
+  }
+  useEffect(()=>{
+    if(!open) return;
+    input.current?.focus({preventScroll:true});
+    function escape(e){if(e.key==="Escape") close()}
+    document.addEventListener("keydown",escape);
+    return ()=>document.removeEventListener("keydown",escape);
+  },[open]);
+  useEffect(()=>{
+    if(open && log.current) log.current.scrollTop=log.current.scrollHeight;
+  },[open,conversation]);
+  return <>
+    <button ref={trigger} className="chat-trigger" title="Ask Orma" aria-label="Ask Orma" aria-expanded={open} aria-haspopup="dialog" onClick={()=>setOpen(true)} hidden={open}>
+      <Elephant/><MessageCircle size={18}/>
+    </button>
+    <AnimatePresence>{open && <motion.section className="orma-chat" role="dialog" aria-label="Ask Orma"
+      initial={{opacity:0,y:12,scale:.97}} animate={{opacity:1,y:0,scale:1}} exit={{opacity:0,y:10,scale:.97}} transition={{duration:.18}}>
+      <header><Elephant/><strong>Ask Orma</strong><button aria-label="Minimize chat" title="Minimize" onClick={close}><Minus/></button></header>
+      <div className="chat-log" ref={log} role="log" aria-label="Conversation">
+        {!conversation.length && <div className="welcome-chat">
+          <p>What would you like to know about your customers or promises?</p>
+          {["What should I do next and why?", "What is on hold?", "What’s due today?", "Any overdue promises?", "Who’s waiting for a reply?"].map(prompt =>
+            <button key={prompt} onClick={()=>ask(prompt)}>{prompt}</button>)}
+        </div>}
+        {conversation.map(({prompt,summary,lines},index)=><div className="exchange" key={index}>
+          <p>{prompt}</p><div>{summary}
+          {!!lines?.length && <ul>{lines.map((line,i)=><li key={i}>{line}</li>)}</ul>}</div>
+        </div>)}
+      </div>
+      <form onSubmit={e=>{e.preventDefault();ask(question);input.current.focus()}}>
+        <input ref={input} aria-label="Your question" placeholder="Ask a question…" value={question} onChange={e=>setQuestion(e.target.value)} required/>
+        <button type="button" aria-label="Dictate question" title="Dictate" onClick={()=>dictate(setQuestion)}><Mic/></button>
+        <button type="submit" aria-label="Send question" title="Send" disabled={!question.trim()}><Send/></button>
+      </form>
+    </motion.section>}</AnimatePresence>
+  </>;
+}
+
+const methodKey="orma.demo.lastMethod";
+function previousMethod(){
+  try { return localStorage.getItem(methodKey) } catch { return null }
+}
+function Policies(){
+  const [policy,setPolicy]=state("");
+  return <div className="policies">
+    By continuing, you agree to our {["Terms","Privacy Policy"].map((name,i)=><React.Fragment key={name}>
+      {!!i && " and "}<button type="button" aria-expanded={policy===name} onClick={()=>setPolicy(policy===name?"":name)}>{name}</button>
+    </React.Fragment>)}.
+    {policy && <section key={policy}>
+      <b>{policy} · Interactive demo</b>
+      {policy==="Terms"?<>
+        <p>Use fictional names, messages and credentials only. This demo simulates sign-in, customer replies and reminders. It does not create an account or send messages.</p>
+        <p>Review the suggested actions, dates and amounts yourself. Keep your own records. Reloading clears your workspace.</p>
+      </>:<>
+        <p>The demo keeps your workspace in this tab until you reload. It stores your last sign-in method on this device so it can label it next time. It does not save your password.</p>
+        <p>Dictation may send audio to your browser’s speech service. When hosted online, Orma may send customer questions and saved answers to its matching service. The downloaded demo skips this matching request.</p>
+      </>}
+      <button type="button" onClick={()=>setPolicy("")}>Close</button>
+    </section>}
+  </div>
+}
+function scrollPages(root){
+  const pages=Array.from(root.querySelectorAll(".turn-page"));
+  const motion=matchMedia("(prefers-reduced-motion: reduce)");
+  let frame;
+  function draw(){
+    frame=0;
+    if(!root.getClientRects().length) return;
+    const height=window.innerHeight;
+    const boxes=pages.map(page=>page.getBoundingClientRect());
+    pages.forEach((page,i)=>{
+      // Taller pages scroll normally until their bottom edge reaches the viewport.
+      page.style.setProperty("--pin",Math.min(0,height-boxes[i].height)+"px");
+      const next=boxes[i+1];
+      const cover=motion.matches||!next?0:Math.max(0,Math.min(1,1-next.top/height));
+      page.style.setProperty("--cover",cover.toFixed(3));
+    });
+  }
+  function schedule(){if(!frame)frame=requestAnimationFrame(draw)}
+  function reveal(event){
+    if(motion.matches || !event.target.matches(":focus-visible")) return;
+    const page=event.target.closest(".turn-page");
+    if(page && Number(page.style.getPropertyValue("--cover"))>.05){
+      const distance=pages.slice(0,pages.indexOf(page)).reduce((y,p)=>y+p.offsetHeight,0);
+      window.scrollBy(0,root.getBoundingClientRect().top+distance);
+    }
+  }
+  const observer=new ResizeObserver(schedule);
+  pages.forEach(p=>observer.observe(p));
+  window.addEventListener("scroll",schedule,{passive:true});
+  window.addEventListener("resize",schedule);
+  root.addEventListener("focusin",reveal);
+  motion.addEventListener("change",schedule);
+  draw();
+  return ()=>{
+    observer.disconnect();
+    cancelAnimationFrame(frame);
+    window.removeEventListener("scroll",schedule);
+    window.removeEventListener("resize",schedule);
+    root.removeEventListener("focusin",reveal);
+    motion.removeEventListener("change",schedule);
+  };
+}
+function Story({begin}){
+  const [step,setStep]=state(0);
+  const start=React.useRef(null);
+  useEffect(()=>scrollPages(start.current.parentElement),[]);
+  return <>
+    <section className="turn-page" ref={start} id="how-it-works"><div className="story-row">
+      <div><small>01 / Capture</small><h2>One conversation.<br/>Two promises.</h2>
+        <p>Type or dictate what you agreed. Check who owes what and when, then confirm the details.</p></div>
+      <div className="story-card">
+        <blockquote>“I’ll send Meera the first design on Friday. She’ll send her measurements on Saturday.”</blockquote>
+        {["Send first design","Send measurements"].map((action,i)=><div className="sample-line" key={action}><b>{i?"Meera":"You"}</b><span>{action}</span><strong>{i?"Sat":"Fri"}</strong></div>)}
+      </div>
+    </div></section>
+    <section className="turn-page"><div className="story-row">
+      <div><small>02 / Follow up</small><h2>Plans change.<br/>What happens next?</h2>
+        <p>Your Tuesday call depends on Meera’s measurements. Try moving her deadline, then see what happens when they arrive.</p></div>
+      <div className="story-card interactive">
+        <small>Meera Nair · Kitchen design</small>
+        <div aria-live="polite" key={step}>
+          <p>{["“I’ll send the measurements on Saturday.”","“Can I send them on Monday instead?”","“Just sent the measurements.”"][step]}</p>
+          <div className="sample-line"><b>Measurements</b><span>{step>0 && <s>Sat</s>} {["Sat","Mon","Received"][step]}</span></div>
+          <div className="sample-line"><b>Tuesday call</b><span>{step===2?"Ready":"On hold"}</span></div>
+        </div>
+        <button className="primary" onClick={()=>setStep((step+1)%3)}>{["Move to Monday","Mark received","Try again"][step]}<ArrowRight/></button>
+      </div>
+    </div></section>
+    <section className="turn-page"><div className="story-row">
+      <div><small>03 / Ask Orma</small><h2>Start the day with a clear next step.</h2>
+        <p>Ask about deadlines, replies or anything on hold. Orma uses your saved promises to explain what needs attention.</p></div>
+      <div className="story-card"><blockquote>What should I do next?</blockquote>
+        <div className="story-answer"><Elephant/><p>{step===2?"Meera’s measurements are in. You can go ahead with Tuesday’s call.":"Send Meera the first design on Friday. Wait for her measurements before calling."}</p></div>
+      </div>
+    </div></section>
+    <footer className="turn-page"><div className="story-end"><h2>Try it with a sample business.</h2>
+      <p>{industries.map(d=>d.name).join(" · ")}</p>
+      <button className="primary" onClick={begin}>Get started <ArrowRight/></button>
+      <Policies/>
+    </div></footer>
+  </>
+}
+function Elephant() {
+  return <svg className="elephant" viewBox="0 0 100 92" aria-hidden="true">
+    <g fill="#327663" stroke="#194d40" strokeWidth="3">
+      <path className="ear" d="M38 23C7 -4 -5 34 9 58Q20 77 37 57Z"/>
+      <path d="M62 23C93 -4 105 34 91 58Q80 77 63 57Z"/>
+      <path fill="#81b99a" d="M20 43C20 3 80 3 80 43Q80 66 57 68Q50 70 43 68Q20 66 20 43Z"/>
+    </g>
+    <path fill="#214e3e" d="M33 42a3.5 4.5 0 1 0 7 0a3.5 4.5 0 1 0 -7 0M60 42a3.5 4.5 0 1 0 7 0a3.5 4.5 0 1 0 -7 0"/>
+    <path stroke="#f3c189" strokeWidth="5" strokeLinecap="round" d="M30 51h6m28 0h6"/>
+    <g className="trunk" fill="none" strokeLinecap="round">
+      <path d="M50 56Q46 92 70 75" stroke="#194d40" strokeWidth="17"/>
+      <path d="M50 54Q46 92 70 75" stroke="#81b99a" strokeWidth="12"/>
+      <path d="M47 61h5m-5 6h5" stroke="#407863" strokeWidth="2"/>
+    </g>
+    <path fill="#e9a855" d="M50 18Q48 2 67 3Q65 19 50 18"/>
+  </svg>
+}
+
+const duration=35;
+function Film({time,industry}){
+  const first=industry.people[0].split(" ")[0];
+  const action=industry.actions[0], waiting=industry.waiting;
+  const scenes = [
+  ["Home","Type or dictate an update in the same box you use for questions. Tap the arrow to review.","Review update"],
+  ["Check the details","Check who owes what. Save only after you’ve reviewed both promises.","Confirm and save"],
+  [industry.people[0],"Link the call to what "+first+" agreed to do first.",waiting],
+  ["Today’s priorities","Orma keeps the call on hold and shows what you can do today.","Waiting"],
+  [first+" needs more time",first+" asks for Monday instead. Move the date once you agree.","Move date"],
+  ["What changed?","The history keeps both dates. Your deadline stays the same.","View full history"],
+  ["Monday · Promise kept","Mark the customer’s promise as kept. Your call is now ready for Tuesday.","Kept"]
+];
+
+  const index=Math.min(6,Math.floor(time/5));
+  const phase=time-index*5;
+  const [title,caption,target]=scenes[index];
+  const done=phase>=3.65;
+  const reduced=useReducedMotion();
+  const message="I’ll "+action.toLowerCase()+" Friday. "+first+" will "+waiting.toLowerCase()+" Saturday. I’ll call Tuesday.";
+  const rows=[
+    [],
+    ["You · "+action+" · Fri",first+" · "+waiting+" · Sat","You · Call "+first+" · Tue"],
+    ["Call "+first+" · Tuesday","What needs to happen first?"],
+    ["Today · "+action,"On hold · Call "+first,"Waiting for "+first+" to "+waiting.toLowerCase()],
+    ["“Can we move this to Monday?”",waiting,done?"✓ Monday · 28 Dec":"Saturday · 26 Dec"],
+    [waiting,"Sat 26 Dec → Mon 28 Dec","Your deadline stays Friday"],
+    done?["✓ Customer step complete","Ready · Call "+first+" on Tuesday"]:[first+" · "+waiting,"Call "+first+" · On hold"]
+  ][index];
+  return <>
+    <div className="film" aria-hidden="true">
+      <div className="film-head">Orma <span>{industry.jobs[0]} · Demo</span></div>
+      <div className="film-body" key={index}>
+        <b>{title}</b>
+        {index===0 && <div className="typing">{message.slice(0,reduced?message.length:Math.floor(phase*28))}▏</div>}
+        {rows.map((row,i)=><div className="mock-line" key={row} style={{opacity:reduced||done||phase>=i*.52?1:0}}>{row}</div>)}
+        <div className={'mock-action'+(done?' pressed':'')}>{done?["Reviewing details","✓ Saved","✓ Linked","Waiting for "+first,"✓ Date moved","History opened","✓ Ready"][index]:target}</div>
+      </div>
+      {!reduced && <i className="pointer" style={{top:35+52*Math.min(1,Math.max(0,phase-2.55))+'%',left:78-21*Math.min(1,Math.max(0,phase-2.55))+'%',opacity:phase<2.5?0:1,scale:done?'.8':'1'}}/>}
+    </div>
+    <p className="caption" aria-live="polite">{caption}</p>
+  </>;
+}
+function Guide({close,industry}) {
+  const [time,seek]=state(0);
+  const [playing,play]=state(true);
+  const panel=React.useRef(null);
+  useEffect(()=>{ panel.current.scrollIntoView({block:"nearest"}); },[]);
+
+  useEffect(()=>{
+    if(!playing) return;
+    let previous=performance.now();
+    const timer=setInterval(()=>{
+      const now=performance.now();
+      const delta=Math.min(.15,(now-previous)/1000);
+      previous=now;
+      if(!document.hidden) seek(t=>Math.min(duration,t+delta));
+    },40);
+    return ()=>clearInterval(timer);
+  },[playing]);
+  useEffect(()=>{if(time>=duration) play(false)},[time]);
+  return <section ref={panel} className="tour" aria-label="Orma video guide">
+      <div className="line"><b>When plans change</b><button className="plain" onClick={close}>{time>=duration?"Finish":"Skip guide"}</button></div>
+      <Film time={time} industry={industry}/>
+      <input type="range" aria-label="Playback position in seconds" min="0" max={duration} step=".1" value={time} onChange={e=>seek(+e.target.value)}/>
+      <div className="line">
+        <button className="primary" onClick={()=>{if(time>=duration)seek(0);play(!playing)}}>{time>=duration?"Replay":playing?"Pause":"Play"}</button>
+        <span>0:{String(Math.floor(time)).padStart(2,"0")} / 0:35</span>
+        <button className="plain" onClick={()=>seek(Math.max(0,(Math.floor(time/5)-1)*5))}>Back</button>
+        <button className="plain" onClick={()=>seek(Math.min(duration,(Math.floor(time/5)+1)*5))}>Next</button>
+      </div>
+    </section>;
+}
+function CountRing({count}) {
+  const reduced = useReducedMotion();
+  const [value, setValue] = state(0);
+  useEffect(() => {
+    if (reduced) return;
+    let frame;
+    const start = performance.now();
+    function tick(now) {
+      const progress = Math.min(1, Math.max(0, (now-start)/800));
+      setValue(Math.floor(count * (1-(1-progress)**2)));
+      if (progress < 1) frame = requestAnimationFrame(tick);
+    }
+    frame = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(frame);
+  }, [count, reduced]);
+  return <strong className="overview-number" aria-label={String(count)}>
+    <svg viewBox="0 0 80 80" aria-hidden="true">
+      <circle cx="40" cy="40" r="37" fill="none" stroke="currentColor" strokeWidth="4" pathLength="1" strokeDasharray="1"/>
+    </svg>
+    <span aria-hidden="true">{reduced ? count : value}</span>
+  </strong>;
+}
+function Week({items,today}) {
+  const open = items.flatMap(x => x.tasks).filter(t => !t[4]);
+  const days = Array.from({length:7}, (_,i) => {
+    const day = new Date(Date.parse(today)+i*86400000).toISOString().slice(0,10);
+    const tasks = open.filter(t => t[1]===day);
+    return {day, total:tasks.length, owner:tasks.filter(t=>!t[2]).length};
+  });
+  const peak = Math.max(1,...days.map(d=>d.total));
+  const late = open.filter(t=>t[1] && t[1]<today).length;
+  return <article className="week">
+    <div className="section-heading"><h2>Promises due over 7 days</h2>
+      <span><i/>You <i className="client"/>Customers</span>
+    </div>
+    <div className="days">
+      {days.map(({day,total,owner},i)=>{
+        const label = date(day)+", you "+owner+", customers "+(total-owner);
+        return <div key={day+":"+owner+":"+total} role="img" aria-label={label} title={label} style={{"--delay":i*45+"ms"}}>
+          <b>{total}</b>
+          <div className="stack" style={{height:total/peak*52}}>
+            <div className="client" style={{flex:total-owner}}/>
+            <div style={{flex:owner,background:"#21614c"}}/>
+          </div>
+          <span>{i ? date(day).slice(0,-5) : "Today"}</span>
+        </div>
+      })}
+    </div>
+    {late>0 && <small>{late} overdue before today</small>}
+  </article>
+}
+function Feedback({message,clear}) {
+  const success = /saved|recorded|moved|closed/i.test(message);
+  useEffect(()=>{
+    if (!success) return;
+    const timer=setTimeout(()=>clear(""),3600);
+    return ()=>clearTimeout(timer);
+  },[message,clear,success]);
+  return <AnimatePresence>{message && <motion.div className="toast-wrap" key={message}
+    initial={{opacity:0,y:12}} animate={{opacity:1,y:0}} exit={{opacity:0,y:6}}>
+    <button className="toast" onClick={()=>clear("")} style={success?{}:{background:"#ffe4ad"}}>
+      {success && <Check/>}<span role="status">{message}</span> ×
+    </button>
+  </motion.div>}</AnimatePresence>
+}
+function App() {
+  const reduceMotion = useReducedMotion();
+  const [noteSave, setNoteSave] = state(0);
+
+  const selectionTransition = reduceMotion ? { duration: 0 } : { type: "spring", stiffness: 420, damping: 34 };
+  const rowFeedback = reduceMotion ? {} : { whileTap: { scale: 0.985 } };
+
+  let [page, P] = state("Welcome"), [items, I] = state([]), [id, J] = state(0), [mode, M] = state(""), [owner, O] = state("Anu"), [biz, B] = state(""), [note, N] = state(""), [draft, D] = state(null), [msg, S] = state(""), [query, Q] = state(""), [filter, F] = state("All"), [tab, T] = state("Now"), [show, V] = state(false), [today, H] = state("2026-12-25"), [answer, A] = state(""), [back, K] = state("Home");
+  const [memory, setMemory] = state({ rules: [], observations: {}, removed: [] });
+  const [industry,choose]=state(industries[0]);
+  const [sector,setSector]=state("");
+  const samples=React.useRef(new Map());
+  const demo=React.useMemo(()=>workspace(industry,today),[industry,today]);
+  const example=demo.example;
+  const rules = memory.rules;
+  const updateRules = update => setMemory(previous => ({ ...previous, rules: update(previous.rules) }));
+  const [question, setQuestion] = state("");
+  const [chatOpen,setChatOpen]=state(false);
+  const [conversation, setConversation] = state([]);
+  function ask(text) {
+    const prompt = text.trim();
+    if (!prompt) return;
+    const plan=priorities(items,today);
+    const response = /^what should i do next/i.test(prompt) ?
+      {summary:plan.length?"Start here, based on your agreements.":"No open promises or messages.", lines:plan.filter(r=>r.rank<4).slice(0,4).map(r=>r.name+" · "+r.action+" — "+r.reason+(r.due?" Due "+date(r.due)+".":""))} :
+      /^what is on hold/i.test(prompt) ?
+      {summary:"Promises waiting on another step",lines:plan.filter(r=>r.rank===5||r.label==="Review").map(r=>r.name+" · "+r.action+" — "+r.reason)} :
+      answerQuestion(prompt, items, today, date);
+    if(response.lines?.length===0 && /^what (should i do next|is on hold)/i.test(prompt)) response.summary=/on hold/i.test(prompt)?"No linked promises are on hold.":"No action needed right now.";
+    setConversation(previous => [...previous, { prompt, ...response }]);
+    setQuestion("");
+  }
+  function dictate(onText) {
+    const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!Recognition) return S("Voice is unavailable here. Type your message instead.");
+    if (mode === "Demo" && !confirm("Your browser may process speech online. Use fictional details only.")) return;
+    const recognition = new Recognition();
+    recognition.onresult = event => {
+      onText(event.results[0][0].transcript);
+      S("");
+    };
+    recognition.onerror = () => S("Microphone unavailable. Type your message instead.");
+    recognition.onend = () => S(message => message === "Listening…" ? "" : message);
+    try {
+      recognition.start();
+      S("Listening…");
+    } catch {
+      S("Microphone unavailable. Type your message instead.");
+    }
+  }
+  const c = items[id], guest = page === "Shared", auth = ["Login", "Register", "Reset"].includes(page), welcome = page === "Welcome", inside = mode && !guest && !auth && !welcome && page !== "Setup";
+  const [modelMatch, setModelMatch] = state(null);
+  const pendingQuestion = page === "Customer" && tab === "Now" && c?.question;
+  const candidates = rules.slice(0, 12);
+  const modelResult = modelMatch?.question === pendingQuestion && modelMatch?.rules === rules ? modelMatch : null;
+  const matchingRule = pendingQuestion && (modelResult ? candidates[modelResult.index] : findMemoryRule(pendingQuestion, rules));
+  useEffect(() => {
+    if (!pendingQuestion || !rules.length || location.protocol === "file:") return;
+    const controller = new AbortController();
+    const entries = rules.slice(0, 12).map(({ question, answer }) => ({ question, answer }));
+    fetch("/api/memory-match", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ question: pendingQuestion, rules: entries }),
+      signal: controller.signal
+    }).then(response => response.ok ? response.json() : null).then(result => {
+      if (result && !controller.signal.aborted && (result.index === null ||
+          (Number.isInteger(result.index) && result.index >= 0 && result.index < entries.length))) {
+        setModelMatch({ question: pendingQuestion, rules, index: result.index });
+      }
+    }).catch(() => {});
+    return () => controller.abort();
+  }, [pendingQuestion, rules]);
+  const [watch,setWatch]=state(false);
+  function prepareReply(text){
+    A(text);
+    requestAnimationFrame(()=>{
+      const box=document.querySelector('textarea[aria-label="Reply"]');
+      box?.focus();
+      box?.setSelectionRange(text.length,text.length);
+    });
+  }
+  const guideLink=watch?null:<button className="plain guide-link" onClick={()=>setWatch(true)}><BookOpen/> Quick guide</button>;
+  function go(p) {
+    setChatOpen(false);
+    setWatch(page==="Register" && p==="Get started");
+    setNoteSave(0);
+    P(p);
+    S("");
+    A("");
+    Q("");
+    F("All");
+    T("Now");
+    V(false);
+    window.scrollTo(0, 0);
+  }
+  function patch(o) {
+    I(items.map((x, i) => i === id ? { ...x, ...o } : x));
+  }
+  function event(s, o = {}) {
+    patch({ ...o, log: [s, ...c.log] });
+  }
+  function recordDecision(decision) {
+    if (!guest || c.paused || c.decision === decision) return;
+    const verb = decision === "accepted" ? "accepted" : "declined";
+    event(c.name + " " + verb + " the proposal.", { decision, question: "" });
+  }
+  function open(i) {
+    J(i);
+    go("Customer");
+  }
+  function start(sample,profile,reset=false){
+    if(mode==="Sample" && !reset) samples.current.set(industry.name,{items,memory,today,conversation});
+    const prior=sample && !reset && samples.current.get(sample.name);
+    const day=prior?.today || (sample?"2026-12-25":localDate(new Date()));
+    const data=sample && workspace(sample,day);
+    const answers=sample?data.rules:[
+      ["What services do you offer?",profile.services],
+      ["Where do you work?",profile.area],
+      ["What are your business hours?",profile.hours]
+    ].filter(([,a])=>a).map(([question,answer])=>({question,answer,source:"Business profile"}));
+    choose(sample || industries.find(d=>d.name===profile.industry) || industries[0]);
+    setQuestion(""); setConversation(prior?.conversation||[]);
+    M(sample?"Sample":"Demo");
+    I(prior?.items||data?.records||[]);
+    O(sample?.owner||profile.owner);
+    B(sample?.business||profile.business);
+    H(day); J(0); N(""); D(null); K("Home");
+    setMemory(prior?.memory||{rules:answers,observations:{},removed:[]});
+    go("Home");
+    if(!sample) S("Business profile saved until you exit or reload.");
+  }
+  function fromHome(value,isQuestion){
+    if(isQuestion){ask(value);setChatOpen(true);return}
+    K("Home");
+    N(value);
+    D(value===example ? {...demo.records[0],question:"",note:"",log:[]} : draftPromise(value,today));
+    go("Confirm");
+  }
+  function capture() {
+    K(inside ? page : "Welcome");
+    N("");
+    D(null);
+    go("Capture");
+  }
+  function save() {
+    if (!mode) return go("Login");
+    let i = items.findIndex((x) => x.name.toLowerCase() === draft.name.toLowerCase() && x.job.toLowerCase() === draft.job.toLowerCase());
+    const previous=items[i];
+    const names=draft.tasks.map(t=>t[0].trim().toLowerCase());
+    if(new Set(names).size!==names.length || names.includes("")) return S("Give each promise a distinct action.");
+    const changes=[];
+    const replacements=draft.tasks.map(t=>{
+      const old=previous?.tasks.find(u=>u[0]===t[0]);
+      if(old){
+        if(old[1]!==t[1]) changes.push(t[0]+" · "+date(old[1])+" → "+date(t[1]));
+        if(old[2]!==t[2]) changes.push(t[0]+" reassigned to "+(t[2]?draft.name:"you"));
+        if(old[4]) changes.push(t[0]+" reopened");
+      }
+      return [...t.slice(0,4),null,old?.[5]||(draft.tasks.some(u=>u[0]===t[5])?t[5]:null)];
+    });
+    const confirmed={...previous,...draft,tasks:[...(previous?.tasks||[]).filter(t=>!replacements.some(u=>u[0]===t[0])),...replacements],
+      log:[...changes,date(today)+" · Confirmed from update “"+note.trim()+"”",...(previous?.log||[])]};
+    if(previous){
+      I(items.map((x,j)=>j===i?{...confirmed,note:x.note,question:x.question}:x));
+      J(i);
+    } else {
+      I([confirmed,...items]);
+      J(0);
+    }
+    D(null);
+    go("Customer");
+    S("Update saved until you exit or reload.");
+  }
+  const btn = (label, fn, icon = <ArrowRight />, cl = "primary") => <button type="button" className={cl} onClick={fn}>{label}{icon}</button>;
+  const field = (label, value, set, type = "text", required = true) => <label>{label}<input required={required} type={type} value={value} onChange={(e) => set(e.target.value)} min={type === "number" ? 1 : void 0} /></label>;
+  const form = (fn, body2, label) => <form onSubmit={(e) => {
+    e.preventDefault();
+    fn();
+  }}>{body2}<button className="primary">{label}<ArrowRight /></button></form>;
+  const title = (a, b) => <><small>{a}</small><h1>{b}</h1></>;
+  const logo = <span className="brand"><Elephant/>Orma</span>;
+  const due = (x) => x.tasks.filter((t) => !t[4]).sort((a, b) => a[1].localeCompare(b[1]))[0];
+  const rank = (x) => x.question ? "0" : due(x)?.[1] || "z";
+  const rows = items.map((x, i) => ({ ...x, i })).sort((a, b) => rank(a).localeCompare(rank(b)) || b.price - a.price);
+  const list = rows.filter((x) => (page !== "Home" || x.question || due(x)) && (filter === "All" || (filter === "Due" ? due(x)?.[1] <= today : !due(x))) && (x.name + " " + x.job).toLowerCase().includes(query.toLowerCase()));
+  const update = (i, k, v) => D({ ...draft, tasks: draft.tasks.map((t, j) => i === j ? t.map((a, l) => l === k ? v : a) : t) });
+  function taskEdit(i,k,v){
+    const task=c.tasks[i];
+    const detail=k===1?date(task[1])+" → "+date(v):k===5?(v?"Waiting for "+v:"Prerequisite removed"):v;
+    event(date(today)+" · "+task[0]+" · "+detail,{tasks:c.tasks.map((t,j)=>{
+      if(j!==i) return t;
+      const next=[...t];
+      next[k]=v;
+      return next;
+    })});
+    S(k===1?"Due date moved.":k===5?"Promise link saved for this session.":"Promise updated and saved for this session.");
+  }
+  const link = (p) => <button className="link" onClick={() => go(p)}>{p}</button>;
+  const top = <div className="line">{logo}{welcome ? guideLink : btn(page === "Get started" ? "Sign out" : "Back", () => go(guest ? "Customer" : page==="Setup" ? "Get started" : auth && draft ? "Confirm" : inside ? "Home" : "Welcome"), <ArrowLeft />, "plain")}</div>;
+  function enterDemo(method){
+    try {localStorage.setItem(methodKey,method)} catch {}
+    go("Get started");
+  }
+  const lastUsed=method=>previousMethod()===method?<span className="last-method">Last used</span>:null;
+  const hint = <p className="hint">Interactive demo · Use fictional details only. No account is created or email sent.</p>;
+  let body;
+  if (welcome) body = <div className="landing"><div className="turn-page"><div>{top}<div className="hero"><section><small>Customer follow-ups for small businesses</small><h1>Pick up where you left off.</h1><p>Keep track of what you promised, what your customer agreed to, and what to do when plans change.</p><div className="actions">{btn("Sign in", () => go("Login"))}{btn("Create account", () => go("Register"), <ArrowRight />, "outline")}</div><a className="explore" href="#how-it-works" onClick={event=>{event.preventDefault();document.getElementById("how-it-works").scrollIntoView({behavior:reduceMotion?"instant":"smooth"})}}>See how it works ↓</a></section>{watch?<Guide industry={industry} close={()=>setWatch(false)}/>:<Scene />}</div></div></div><Story begin={()=>go("Register")}/></div>;
+  else if (auth) body = <>{title("Owner access", page === "Login" ? "Welcome back" : page === "Reset" ? "Reset password" : "Create account")}{hint}{page !== "Reset" && btn("Continue with Google · Demo", () => enterDemo("google"), lastUsed("google"), "outline")}{form(() => page === "Reset" ? S("Demo reset requested. A real link would expire in 15 minutes.") : enterDemo("email"), <><label>Email address {lastUsed("email")}<input type="email" required placeholder="you@example.com" /></label>{page !== "Reset" && <label>Demo password<div className="line"><input type={show ? "text" : "password"} required autoComplete="off" placeholder="Use a pretend password" />{btn(show ? "Hide" : "Show", () => V(!show), show ? <EyeOff /> : <Eye />, "plain")}</div></label>}</>, page === "Reset" ? "Preview reset" : page === "Login" ? "Sign in" : "Create account")}{page!=="Reset" && <Policies/>}<div className="actions">{page === "Login" ? <>{btn("Forgot password?", () => go("Reset"), null, "plain")}{btn("Create account", () => go("Register"), null, "plain")}</> : link("Login")}</div></>;
+  else if (page === "Get started") body = <>
+    {title("Welcome to Orma", "How would you like to start?")}
+    <article>
+      <h2>Set up your business</h2>
+      <p>Tell Orma what you do, then start with an empty workspace.</p>
+      {btn("Set up my business",()=>go("Setup"))}
+    </article>
+    <article>
+      <h2>Explore a sample business</h2>
+      <p>Choose an industry to try its customer conversations and follow-ups.</p>
+      <label>Sample industry
+        <select value={industry.name} onChange={e=>choose(industries.find(d=>d.name===e.target.value))}>
+          {industries.map(d=><option key={d.name}>{d.name}</option>)}
+        </select>
+      </label>
+      <div className="industry-preview" key={industry.name}>
+        <strong>{industry.business}</strong>
+        <span>{industry.jobs[0]} · {industry.people[0]}</span>
+        <span>Waiting for {industry.people[0].split(" ")[0]} to {industry.waiting.toLowerCase()}.</span>
+      </div>
+      {btn("Try a sample",()=>start(industry),<ArrowRight/>,"outline")}
+    </article>
+  </>;
+  else if (page === "Setup") body = <>
+    {title("Business profile","Tell Orma about your business")}
+    <p>Use fictional details for this demo. Your profile lasts until you exit or reload.</p>
+    <form className="profile" onSubmit={e=>{
+      e.preventDefault();
+      const values=Object.fromEntries(new FormData(e.currentTarget));
+      for(const key of Object.keys(values)) values[key]=values[key].trim();
+      if(!values.owner || !values.business) return S("Enter your name and business name.");
+      start(null,values);
+    }}>
+      <label>Your name<input name="owner" required pattern=".*\S.*" placeholder="e.g. Priya"/></label>
+      <label>Business name<input name="business" required pattern=".*\S.*" placeholder="e.g. Cedar Studio"/></label>
+      <label>Industry<select name="industry" required value={sector} onChange={e=>setSector(e.target.value)}>
+        <option value="" disabled>Choose your industry</option>
+        {industries.map(d=><option key={d.name}>{d.name}</option>)}<option>Other</option>
+      </select></label>
+      <label>Services (optional)<input name="services" placeholder={industries.find(d=>d.name===sector)?.jobs.slice(0,2).join(", ")||"What do you offer?"}/></label>
+      <label>Location or service area (optional)<input name="area" placeholder="e.g. Kochi or online"/></label>
+      <label>Business hours (optional)<input name="hours" placeholder="e.g. Mon–Fri, 10 am–6 pm IST"/></label>
+      <p className="hint">Services, location and hours become saved answers in Memory. Review them there before using them in replies.</p>
+      <button className="primary">Save and continue <ArrowRight/></button>
+    </form>
+  </>;
+  else if (page === "Capture") body = <>{title("New update", "What happened?")}<p>Speak, type or paste your conversation. Review every detail before saving.</p><textarea aria-label="Update" value={note} onChange={(e) => N(e.target.value)} placeholder={sector==="Other"?"What did you and your customer agree to?":example.split("\n")[1]} /><div className="actions">{(mode==="Sample" || sector!=="Other") && btn("Use "+industry.name.toLowerCase()+" example", () => N(example), null, "plain")}{btn("Dictate", () => dictate(text => N(previous => [previous, text].filter(Boolean).join(" "))), <Mic />, "outline")}</div>{btn("Review update", () => {
+    if (!note.trim()) return S("Enter an update first.");
+    D(note === example ? { ...demo.records[0], question: "",note:"",log:[] } : draftPromise(note, today));
+    go("Confirm");
+  })}<p className="hint">Orma pre-fills common promise phrases. Check the customer, action and date before saving.</p></>;
+  else if (page === "Confirm") body = <>{title("Review update", "Check the details")}{form(save, <>{["name", "job", "price"].map((k, i) => <div key={k}>{field(["Customer", "Project (optional)", "Amount in INR (optional)"][i], draft[k], (v) => D({ ...draft, [k]: v }), i === 2 ? "number" : "text", i === 0)}</div>)}{draft.tasks.map((t, i) => <motion.article key={i} initial={reduceMotion ? false : { opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.24, ease: "easeOut" }}>{field("Promise " + (i + 1), t[0], (v) => update(i, 0, v))}{field("Due date", t[1], (v) => update(i, 1, v), "date")}<div className="actions">{btn(t[2] ? "Customer: " + (draft.name || "Unspecified") : "Owner: " + owner, () => update(i, 2, !t[2]), <Users />, "outline")}{btn(t[3] ? "Shared" : "Private", () => update(i, 3, !t[3]), t[3] ? <Eye /> : <Lock />, "outline")}{draft.tasks.length > 1 && btn("Remove", () => D({ ...draft, tasks: draft.tasks.filter((_, j) => i !== j) }), <Trash2 />, "plain")}</div></motion.article>)}{btn("Add promise", () => D({ ...draft, tasks: [...draft.tasks, ["", "", false, false]] }), <Plus />, "plain")}</>, mode ? "Confirm and save" : "Sign in to save")}{btn("Edit original update", () => go("Capture"), <PenLine />, "plain")}</>;
+  else if (["Home", "Customers", "Deals"].includes(page)) {
+    const home = page === "Home";
+    const waiting = items.filter(customer => customer.question).length;
+    const dueCount = items.flatMap(customer => customer.tasks).filter(task => !task[4] && task[1] <= today).length;
+    const context = rows.filter(customer => customer.note || customer.log.length).slice(0, 3);
+    const directory = <div className="relationship-list">{list.map(customer => {
+      const next = due(customer);
+      const status = customer.question ? "Reply needed" : next ? next[1] === today ? "Due today" : date(next[1]) : "Up to date";
+      const summary = home ? customer.question || next?.[0] : page === "Deals" ? [customer.job, money(customer.price)].filter(Boolean).join(" / ") : customer.note || customer.job;
+      return <motion.button {...rowFeedback} className="row" key={customer.i} onClick={() => open(customer.i)}>
+        <b className="avatar">{customer.name.split(" ").map(part => part[0]).join("").slice(0, 2)}</b>
+        <span><strong>{customer.name}</strong><span>{summary}</span></span>
+        <small className={customer.question || next?.[1] <= today ? "amber" : "relationship-status"}>{status}</small><ChevronRight />
+      </motion.button>;
+    })}{!list.length && <div className="list-empty"><p>{items.length ? "No customers match this view." : "Add a conversation to start building a customer record."}</p></div>}</div>;
+    body = <>
+      <header className="relationship-header">
+        <div><p>{home ? date(today) : biz}</p><h1>{home ? "Hello, " + owner : page}</h1></div>
+      </header>
+      {home && mode==="Sample" && <details key={industry.name} className="demo-menu"><summary>Demo controls</summary><div>
+        <label className="switch-demo">Sample industry
+        <select value={industry.name} onChange={e=>start(industries.find(d=>d.name===e.target.value))}>
+          {industries.map(d=><option key={d.name} value={d.name}>{d.name} · {d.business}</option>)}
+        </select>
+      </label>
+      <div className="actions">
+        {btn("Next day",()=>H(new Date(Date.parse(today)+864e5).toISOString().slice(0,10)),<CalendarDays/>,"plain")}
+        {btn("Reset sample",()=>{if(confirm("Reset this industry’s sample data? Your changes to this sample will be lost.")) start(industry,null,true)},<RotateCcw/>,"plain")}
+      </div></div></details>}
+      {home && mode==="Demo" && <p>{biz} · {sector}</p>}
+      {home ? <motion.div key={industry.name} variants={overviewEntrance} initial={reduceMotion ? false : "hidden"} animate="visible">
+        <Composer dictate={dictate} submit={fromHome}/>
+        <Brief items={items} today={today} open={open}/>
+        <motion.div className="relationship-overview" variants={reduceMotion ? undefined : panelEntrance}>
+          {[[items.length, "Customer records"], [waiting, "Awaiting a reply"], [dueCount, "Promises due"]].map(([count, label]) =>
+            <div key={label}>
+              <CountRing key={count} count={count}/>
+              <span>{label}</span>
+            </div>
+          )}
+        </motion.div>
+        <Week items={items} today={today}/>
+        <motion.div className="relationship-grid" variants={reduceMotion ? undefined : panelEntrance}>
+          <section><div className="section-heading"><h2>Follow up</h2></div>{directory}</section>
+          <section className="relationship-memory">
+            <div className="section-heading"><h2>Remembered details</h2></div>
+            {context.map(customer => <motion.button {...rowFeedback} key={customer.i} className="memory-entry" onClick={() => { open(customer.i); T(customer.note ? "Facts" : "History"); }}>
+              <strong>{customer.name}</strong><span>{customer.note || customer.log[0]}</span>
+            </motion.button>)}
+            {!context.length && <p>Customer notes and recent activity will appear here.</p>}
+            
+          </section>
+        </motion.div>
+      </motion.div> : <>
+        <input placeholder="Search customers or projects" aria-label="Search" value={query} onChange={event => Q(event.target.value)} />
+        {page === "Deals" && <div className="actions">{["All", "Due", "Finished"].map(filterName => <button key={filterName} className={filter === filterName ? "primary" : "plain"} onClick={() => F(filterName)}>{filterName} {items.filter(customer => filterName === "All" || (filterName === "Due" ? due(customer)?.[1] <= today : !due(customer))).length}</button>)}</div>}
+        {directory}
+      </>}
+    </>;
+  }
+  else if (page === "Memory") body = <>
+    {title(biz, "Memory")}
+    <p>Orma saves recurring answers here and can use them to draft replies. You review the final message before sending.</p>
+    <h2>Saved answers for {biz}</h2><p>{mode==="Sample"?industry.name:sector}</p>
+    {!rules.length && <p>No saved answers yet.</p>}
+    {rules.map((rule, index) => <article key={index}>
+      <small>{rule.source}</small>
+      <h2>{rule.question}</h2>
+      <p>{rule.answer}</p>
+      <div className="actions">
+        {btn("Edit", () => {
+          const question = prompt("Customer question", rule.question)?.trim();
+          if (!question) return;
+          const answer = prompt("Answer for " + biz, rule.answer)?.trim();
+          if (answer) updateRules(current => current.map((item, position) => position === index ? { question, answer, source: "Edited by owner" } : item));
+        }, <PenLine />, "plain")}
+        {btn("Delete", () => setMemory(previous => ({
+          ...previous,
+          rules: previous.rules.filter((_, position) => position !== index),
+          removed: [...previous.removed, memoryIntent(rule.question)]
+        })), <Trash2 />, "plain")}
+      </div>
+    </article>)}
+    {btn("Add answer", () => {
+      const question = prompt("Customer question")?.trim();
+      if (!question) return;
+      const answer = prompt("Answer for " + biz)?.trim();
+      if (answer) updateRules(current => [...current, { question, answer, source: "Added by owner" }]);
+    }, <Plus />)}
+  </>;
+  else if (guest) body = <>
+    <small>Customer preview &middot; {biz}</small>
+    <h1>Hi, {c.name.split(" ")[0]}</h1>
+    <p>{owner} shared this proposal with you.</p>
+    <article>
+      <h2>{c.job || "Shared promises"}</h2>
+      <strong>{money(c.price)}</strong>
+      {c.tasks.filter(task => task[3]).map((task, index) =>
+        <div key={index}><p>{task[2] ? "You" : owner} &middot; {task[0]}<br />{task[4] || date(task[1])}</p>
+        {task[2] && !task[4] && !c.paused && <div className="actions">
+          {btn("Request more time",()=>prepareReply("Could we move “"+task[0]+"” from "+date(task[1])+" to "),<CalendarDays/>,"outline")}
+          {btn("Report completion",()=>prepareReply("I completed “"+task[0]+"”."),<Check/>,"outline")}
+        </div>}</div>
+      )}
+    </article>
+    {c.decision && <p role="status">You {c.decision} the proposal.</p>}
+    {c.reply && <p>{owner} replied &middot; {c.reply}</p>}
+    {!c.paused && !c.decision && <div className="actions">
+      {btn("Yes, accept", () => recordDecision("accepted"), <Check />)}
+      {btn("No, decline", () => recordDecision("declined"), null, "outline")}
+    </div>}
+    <textarea aria-label="Reply" value={answer} onChange={event => A(event.target.value)} placeholder="Ask a question or request a change" />
+    {btn("Send reply", () => {
+      const message = answer.trim();
+      if (!message) return S("Write a reply first.");
+      event(c.name + " wrote: " + message, { question: message });
+      A("");
+      S("Reply recorded.");
+    }, <Send />)}
+    {btn("Talk to " + owner, () => {
+      event(c.name + " requested a call.", { paused: true, question: "Please contact me directly." });
+      S("Assistant paused. Contact request recorded in the demo.");
+    }, null, "plain")}
+    <p className="hint">Details supplied by {owner}. Orma is an AI assistant. Never share passwords, codes or payment information here.</p>
+    {btn("Report this page", () => S("Demo only. No report was sent."), null, "plain")}
+  </>;
+  else if (page === "Customer") body = <><header className="customer-heading"><b className="avatar">{c.name.split(" ").map(part => part[0]).join("").slice(0, 2)}</b><div>{title(c.job || "Customer", c.name)}</div></header><p>{money(c.price)} · {c.tasks.filter((t) => !t[4]).length} open promises</p>{c.decision && <p>Proposal {c.decision}</p>}<div className="actions">{btn("Preview shared page", () => go("Shared"), <Eye />)}{btn("Simulate WhatsApp send", () => {
+    event("Share simulated");
+    S("Demo only. No message sent.");
+  }, <Send />, "outline")}</div><div className="customer-tabs" role="group" aria-label="Customer views">
+    {["Now", "History", "Facts", "Results"].map(view => <button key={view} aria-pressed={tab === view} onClick={() => T(view)}>
+      {tab === view && <motion.span layoutId="customer-view-selection" className="view-selection" transition={selectionTransition} />}
+      <span>{view}</span>
+    </button>)}
+  </div><motion.div key={tab} className="customer-panel" initial={reduceMotion ? false : { opacity: 0, x: 12 }} animate={{ opacity: 1, x: 0 }} transition={{ duration: 0.26, ease: "easeOut" }}>{tab === "Now" ? <>{c.log.length>0 && <details className="latest"><summary>What changed most recently?</summary><p>{c.log[0]}</p><button className="plain" onClick={()=>T("History")}>View full history</button></details>}{c.note && <section className="customer-note"><h2>Remembered detail</h2><p>{c.note}</p>{btn("Edit note", () => T("Facts"), <PenLine />, "plain")}</section>}{c.question && <article><small>Reply needed</small><h2>{c.question}</h2>{matchingRule && <section className="memory-source">
+    <small>From {biz} Memory</small>
+    <p><strong>{matchingRule.question}</strong></p>
+    <p>{matchingRule.answer}</p>
+    <p>{matchingRule.source}</p>
+    {btn("Use as draft", () => A(matchingRule.answer), <PenLine />, "outline")}
+  </section>}<label>Reply to {c.name}<textarea aria-label="Owner response" placeholder="Write or edit the message before sending" value={answer} onChange={event => A(event.target.value)} /></label>{btn("Approve and send (demo)", () => {
+    const message = answer.trim();
+    if (message) {
+      setMemory(previous => learnFromReply(previous, c.name, c.question, message));
+      event(owner + " replied: " + message, { reply: message, question: "" });
+      A("");
+      S("Reply sent in this demo.");
+    } else S("Write a response first.");
+  }, <Send />)}</article>}{c.tasks.map((t, i) => t[4] ? null : <article key={i}><small>{t[2] ? c.name : "You"} · {t[3] ? "Shared" : "Private"} · {date(t[1])}</small><h2>{t[0]}</h2><LinkPromise record={c} task={t} change={value=>taskEdit(i,5,value)}/><div className="actions">{btn("Kept", () => taskEdit(i, 4, "Kept"), <Check />, "outline")}<form className="move" key={t[1]} onSubmit={event => {
+    event.preventDefault();
+    const newDate = new FormData(event.currentTarget).get("newDate");
+    if (newDate && newDate !== t[1]) taskEdit(i, 1, newDate);
+  }}><input aria-label="New due date" name="newDate" type="date" defaultValue={t[1]} required /><button className="outline">Move date</button></form>{btn("Close", () => taskEdit(i, 4, "Closed"), null, "plain")}</div></article>)}{btn(c.paused ? "Resume assistant" : "Pause assistant", () => patch({ paused: !c.paused }), null, "outline")}</> : tab === "Facts" ? <article><h2>Customer details</h2>{c.job && <p>{c.job}</p>}<p>{money(c.price)}</p><form key={id} onSubmit={event => {
+    event.preventDefault();
+    const note = String(new FormData(event.currentTarget).get("relationship-note") || "").trim();
+    patch({ note });
+    setNoteSave(previous => previous + 1);
+  }}><label>Private note<textarea name="relationship-note" onChange={() => setNoteSave(0)} defaultValue={c.note || ""} placeholder="Add preferences or details to remember next time" /></label><div className="note-actions"><button className="primary">Save note</button>
+    {noteSave > 0 && <motion.span key={noteSave} role="status" className="note-saved"
+      initial={reduceMotion ? false : { opacity: 0, scale: 0.9 }}
+      animate={{ opacity: 1, scale: 1 }}
+      transition={{ type: "spring", stiffness: 440, damping: 20 }}><Check size={17} /> Note saved until you exit or reload</motion.span>}
+    </div></form></article> : <article className="relationship-history">{(tab === "History" ? c.log : c.tasks.filter((t) => t[4]).map((t) => t[0] + " · " + t[4])).map((r, i) => <p key={i}>{r}</p>)}{(tab === "History" && !c.log.length || tab === "Results" && !c.tasks.some((t) => t[4])) && "No activity yet."}</article>}</motion.div></>;
+  return <MotionConfig reducedMotion="user">{inside && <aside>{logo}<p>{biz} · {mode}</p><nav aria-label="Main navigation">
+  {Object.entries(nav).map(([name, Icon]) => {
+    const selected = page === name || (name === "Customers" && page === "Customer");
+    return <button key={name} aria-current={selected ? "page" : undefined} onClick={() => go(name)}>
+      {selected && <motion.span layoutId="navigation-selection" className="nav-selection" transition={selectionTransition} />}
+      <Icon /><span>{name}</span>
+    </button>;
+  })}
+</nav>{!["Home","Capture","Confirm"].includes(page) && btn("New update", capture, <Plus />)}{btn("Exit demo", () => {
+    samples.current.clear(); setSector(""); choose(industries[0]);
+    M("");
+    D(null);
+    N("");
+    go("Welcome");
+  }, <RotateCcw />, "plain")}</aside>}
+<motion.main key={page} initial={reduceMotion ? false : { opacity: 0, y: 11 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.28, ease: "easeOut" }} className={inside ? "workspace" : ""}>{welcome ? body : <div className={watch?"split-guide":""}><div className={inside ? "content" : "narrow"}>{!guest && !watch && <div className="guide-bar">{guideLink}</div>}{!inside ? guest ? <div className="line"><b>{biz}</b>{btn("Back", () => go("Customer"), <ArrowLeft />, "plain")}</div> : top : !nav[page] && btn("Back", () => go(page === "Confirm" ? "Capture" : page === "Capture" ? back : "Home"), <ArrowLeft />, "plain")}{body}</div>{watch && <Guide industry={industry} close={()=>setWatch(false)}/>}</div>}</motion.main>{inside && <OrmaChat open={chatOpen} setOpen={setChatOpen} conversation={conversation} question={question} setQuestion={setQuestion} ask={ask} dictate={dictate}/>}<Feedback message={msg} clear={S}/></MotionConfig>;
+}
+createRoot(document.getElementById("root")).render(<App />);

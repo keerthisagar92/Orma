@@ -1,0 +1,17 @@
+import assert from 'node:assert/strict';
+import {choices,priorities} from './agreements.mjs';
+const a=['Measure','2026-12-28',true,true];
+const b=['Call','2026-12-29',false,false,null,'Measure'];
+const c=['Send invoice','2026-12-30',false,false,null,'Call'];
+const record={name:'Meera',tasks:[a,b,c]};
+const plan=()=>priorities([record],'2026-12-27');
+assert.equal(choices(record,a).length,0);
+assert.equal(plan().filter(r=>r.label==='On hold').length,2);
+a[1]='2026-12-31';
+assert.equal(plan()[0].label,'Review');
+a[4]='Closed';
+assert.match(plan()[0].reason,/without confirmation/);
+a[4]='Kept';
+assert.equal(plan()[0].action,'Call');
+assert.equal(plan()[0].label,'Upcoming');
+console.log('Agreement checks passed');
