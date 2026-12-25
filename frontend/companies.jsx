@@ -1,11 +1,5 @@
 import React, {useState} from "react";
-
-export function total(deals) {
-  const amounts = deals.map(d => String(d.value ?? "").trim());
-  if (!amounts.length || amounts.some(v => !/^(?:₹|INR)\s*(?:\d+|\d{1,3}(?:,\d{2})*,\d{3}|\d{1,3}(?:,\d{3})+)(?:\.\d{1,2})?$/i.test(v))) return null;
-  const sum = amounts.reduce((n,v) => n + Math.round(Number(v.replace(/[^\d.]/g,""))*100),0);
-  return Number.isSafeInteger(sum) ? "₹"+(sum/100).toLocaleString("en-IN") : null;
-}
+import {totalLabel} from "../src/amounts.js";
 
 export function Directory({people, deals, tasks, open, history, children}) {
   const [companies,setCompanies] = useState(false);
@@ -43,7 +37,7 @@ function Company({name,contacts,deals,tasks,open,history}) {
   const members = new Map(contacts.map(p=>[p.id,p.name || "Company contact"]));
   const work = deals.filter(d=>members.has(d.id));
   const pending = tasks.filter(t=>members.has(t.id));
-  const value = total(work);
+  const value = totalLabel(work.map(d=>d.amount));
   return <>
     <h2>{name}</h2>
     <p>{work.length} deals · {pending.length} open items{value && " · Total deal value "+value}</p>

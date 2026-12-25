@@ -792,13 +792,13 @@ export function App() {
         </motion.div>
       </motion.div> : <>
         {page==="Customers" ? <Directory people={rows.map(p=>({...p,id:p.i}))}
-          deals={rows.map(p=>({id:p.i,title:p.job || "Deal",value:p.price ? money(p.price) : "",closed:["completed","lost"].includes(demoStatus(p)),status:statusNames[demoStatus(p)]}))}
+          deals={rows.map(p=>({id:p.i,title:p.job || "Deal",value:p.price ? money(p.price) : "",amount:Number(p.price),closed:["completed","lost"].includes(demoStatus(p)),status:statusNames[demoStatus(p)]}))}
           tasks={priorities(items,today)} open={open} history={p=>p.log.length?p.log.map((line,i)=><p key={i}>{line}</p>):<p>No history yet.</p>}>
         <input placeholder="Search customers or projects" aria-label="Search" value={query} onChange={event => Q(event.target.value)} />
           {directory}
         </Directory> : <>
         <input placeholder="Search customers or projects" aria-label="Search" value={query} onChange={event => Q(event.target.value)} />
-        <DealFilters filter={filter} change={F} matching={key=>items.filter(x=>key==="all" || demoStatus(x)===key).map(x=>({value_text:x.price ? money(x.price) : ""}))}/>
+        <DealFilters filter={filter} change={F} matching={key=>items.filter(x=>key==="all" || demoStatus(x)===key).map(x=>({value_amount:Number(x.price)}))}/>
         {directory}</>}
       </>}
     </>;

@@ -1,5 +1,5 @@
 import React, {useState} from "react";
-import {total} from "./companies.jsx";
+import {totalLabel} from "../src/amounts.js";
 
 export const statusNames = {
   needs_you:"Needs you", waiting:"Waiting for customer", in_progress:"In progress",
@@ -22,7 +22,7 @@ export function DealFilters({filter,matching,change}) {
     <div className="actions" role="group" aria-label="Show deals">
       {Object.keys(explanations).map(key=>{
         const deals=matching(key);
-        const amount=["completed","lost"].includes(key) && total(deals.map(d=>({value:d.value_text})));
+        const amount=["completed","lost"].includes(key) && totalLabel(deals.map(d=>d.value_amount));
         return <button key={key} className={filter===key?"primary":"plain"} aria-pressed={filter===key}
           aria-describedby={hint} onMouseEnter={()=>setPreview(key)} onMouseLeave={()=>setPreview(null)}
           onFocus={()=>setPreview(key)} onBlur={()=>setPreview(null)} onClick={()=>{setPreview(null);change(key)}}>

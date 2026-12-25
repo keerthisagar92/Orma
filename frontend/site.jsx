@@ -13,6 +13,7 @@ import { maskDetails } from "../public/mask.js";
 const sourceNames = { whatsapp: "WhatsApp", email: "Email", call: "Phone call", in_person: "In person" };
 const owedNames = { owner: "You", customer: "Customer", unclear: "Not clear" };
 import {DealFilters, statusNames} from "./deal-filters.jsx";
+import { priceLabel, readAmount, rupees } from "../src/amounts.js";
 const dealGroup = deal => deal.status === "closed" ? (deal.outcome === "lost" ? "lost" : "completed") : deal.status;
 const dealLabel = deal => (deal.outcome === "accepted" && deal.status !== "in_progress" ? "Confirmed · " : "") + statusNames[dealGroup(deal)];
 const detailNames = { preference: "Preference", decider: "Who decides", question: "Question or worry", date: "Important date", contact: "How to reach them" };
@@ -304,7 +305,7 @@ function Customers() {
   const [search, setSearch] = useState("");
   return <><h1 tabIndex={-1}>Customers</h1>
     <Directory people={saved.customers.map(p=>({...p,note:[p.note,remember(p)].filter(Boolean).join(" ")}))}
-      deals={saved.deals.map(d=>({id:d.customer_id,title:dealTitle(d),closed:d.status==="closed",status:dealLabel(d),value:d.value_text}))}
+      deals={saved.deals.map(d=>({id:d.customer_id,title:dealTitle(d),closed:d.status==="closed",status:dealLabel(d),value:d.value_text,amount:d.value_amount}))}
       tasks={livePriorities(saved,isoDay(Date.now()))} open={id=>go("#customer/"+id)} history={p=><History id={p.id}/>}>
       <input type="search" aria-label="Search customers" placeholder="Search customers" value={search} onChange={event => setSearch(event.target.value)}/>
       <CustomerRows customers={saved.customers.filter(customer => nameOf(customer).toLowerCase().includes(search.trim().toLowerCase()))} empty={saved.customers.length ? "No customer matches." : "No customers yet. Orma adds them when you save an update."}/>
@@ -417,13 +418,23 @@ function Changes({ id }) {
     {changes.map((change, index) => <p key={index}><small>{shortDay(change.at)}</small> {eventWords[change.kind](change)}</p>)}</section>;
 }
 
+// The owner's own words for a price, and the rupee amount used in totals. New words get a new amount.
+function PriceInputs({ label, at = "", text, amount }) {
+  const [words, setWords] = useState(text ?? "");
+  const [digits, setDigits] = useState(amount ? String(amount) : "");
+  const counted = readAmount(digits);
+  return <><label>{label}<input name={at + "value"} maxLength={60} value={words} onChange={event => { setWords(event.target.value); setDigits(String(readAmount(event.target.value) ?? "")); }}/></label>
+    {words.trim() && <><label>In rupees, for totals<input name={at + "amount"} inputMode="decimal" maxLength={20} value={digits} onChange={event => setDigits(event.target.value)} placeholder="Such as 45000"/></label>
+      <Hint>{counted ? `Counts as ${rupees(counted)} in your totals.` : "Orma is not sure of the exact amount. Type it in digits, or leave it empty to keep it out of your totals."}</Hint></>}</>;
+}
+
 function DealCard({ deal }) {
   const { saved } = useContext(Live);
   const promises = saved.promises.filter(promise => promise.deal_id === deal.id);
   const finished = promises.filter(promise => !isOpen(promise));
   const outcome = (label, value, message, ask) => <Act ask={ask} run={async () => { await call("/api/deals/outcome", { dealId: deal.id, outcome: value }); return message; }}>{label}</Act>;
   return <section className="deal"><div className="section-heading"><h2>{dealTitle(deal)}</h2><Pill deal={deal}/></div>
-    {deal.value_text && <p>{deal.value_text}</p>}<Hint>Why: {deal.why}</Hint>
+    {deal.value_text && <p>{priceLabel(deal.value_text, deal.value_amount)}</p>}<Hint>Why: {deal.why}</Hint>
     <Scope deal={deal}/>
     {saved.messages.filter(message => message.deal_id === deal.id).map(message => <PageMessage key={message.id} message={message}/>)}
     {promises.filter(isOpen).map(promise => <PromiseCard key={promise.id} promise={promise}/>)}
@@ -431,9 +442,9 @@ function DealCard({ deal }) {
       {deal.outcome === "accepted" ? outcome("They have not said yes", "open", "Change saved.") : outcome("They said yes", "accepted", "Saved. This deal is in progress.")}
       {outcome("Finished", "won", "Saved. This deal is closed as won.")}
       {outcome("They said no", "lost", "Saved. This deal is closed as lost.", "Close this deal as lost? Its open promises close too.")}</>}</div>
-    <details><summary>Change title or price</summary><Fill label="Save" save={async read => { await call("/api/deals/save", { dealId: deal.id, title: read("title"), value: read("value") }); return "Saved."; }}>
+    <details><summary>Change title or price</summary><Fill label="Save" save={async read => { await call("/api/deals/save", { dealId: deal.id, title: read("title"), value: read("value"), amount: readAmount(read("amount")) }); return "Saved."; }}>
       <label>What they are buying<input name="title" maxLength={60} defaultValue={deal.title ?? ""}/></label>
-      <label>Price of the whole deal<input name="value" maxLength={60} defaultValue={deal.value_text ?? ""}/></label></Fill></details>
+      <PriceInputs key={`${deal.value_text}/${deal.value_amount}`} label="Price of the whole deal" text={deal.value_text} amount={deal.value_amount}/></Fill></details>
     <ShareBox deal={deal} promises={promises}/>
     {!!finished.length && <details><summary>Finished promises ({finished.length})</summary>{finished.map(promise => <PromiseCard key={promise.id} promise={promise}/>)}</details>}
   </section>;
@@ -680,7 +691,7 @@ function Group({ group, context, language, questions, at: readAt }) {
       promises: kept(promises, "p", read, readPromise), links,
       scope: kept(group.scope, "s", read, (reader, part, at) => ({ item: reader(at + "item"), state: reader(at + "state"), evidence: part.evidence })),
       details: [...undecided, ...kept(group.details, "d", read, (reader, detail, at) => ({ ...readDetail(reader, detail, at), suggested: { kind: detail.kind, text: detail.text } }))],
-      ...Object.assign({}, ...kept(group.news, "n", read, (_, news, at) => (news.news === "value" ? { value: read(at + "value") } : { outcome: newsOutcomes[news.news] }))),
+      ...Object.assign({}, ...kept(group.news, "n", read, (_, news, at) => (news.news === "value" ? { value: read(at + "value"), amount: readAmount(read(at + "amount")) } : { outcome: newsOutcomes[news.news] }))),
       // What the owner left out, added or renamed teaches the next reading.
       removed: [...lostPromises.map(promise => promise.english?.action || promise.text), ...lostDetails.map(detail => `${detail.kind}: ${detail.text}`)], removedPromises: lostPromises.length,
       restored: [...promises.filter((_, index) => isOn("p", index)), ...group.details.filter((_, index) => isOn("d", index))].flatMap(item => item.like_left_out),
@@ -693,7 +704,7 @@ function Group({ group, context, language, questions, at: readAt }) {
       <label>Company (optional)<input name="company" maxLength={60} defaultValue={group.company ?? ""}/></label></div></>}
     {(promises.length || group.news.length || group.scope.length || group.details.some(detail => detail.kind === "question")) ? <label>What they are buying (optional)<input name="deal" list="deal-titles" maxLength={60} defaultValue={group.deal ?? ""}/></label> : null}
     {trusted && promises.some(short) && <Hint>Orma is usually right for you, so these are short. Open any line to change it.</Hint>}
-    {group.news.map((news, index) => <Found key={index} at={`n${index}.`} title={newsNames[news.news]} quote={news.evidence}>{news.news === "value" && <label>Price<input name={`n${index}.value`} maxLength={60} defaultValue={news.value_text ?? ""}/></label>}</Found>)}
+    {group.news.map((news, index) => <Found key={index} at={`n${index}.`} title={newsNames[news.news]} quote={news.evidence}>{news.news === "value" && <PriceInputs label="Price" at={`n${index}.`} text={news.value_text} amount={news.value_amount}/>}</Found>)}
     {group.scope.map((part, index) => <Found key={index} at={`s${index}.`} title={`${part.item}: ${scopeChange(part.before, part.state)}`} quote={part.evidence} short={trusted && "Part of the work"}>
       <div className="pair"><label>Part of the work<input name={`s${index}.item`} required maxLength={60} defaultValue={part.item}/></label><label>Now<select name={`s${index}.state`} defaultValue={part.state}>{Object.entries(scopeNames).map(Option)}</select></label></div></Found>)}
     {promises.map((promise, index) => (promise.request ? <RequestFields key={index} promise={promise} at={`p${index}.`}/> : <PromiseFields key={index} promise={promise} at={`p${index}.`} short={short(promise)}/>))}

@@ -206,6 +206,15 @@ ALTER TABLE orma_details ADD COLUMN IF NOT EXISTS reply text;
 -- learn: whether Orma may use this reply to draft others. draft: the suggested reply to an open question.
 ALTER TABLE orma_details ADD COLUMN IF NOT EXISTS learn boolean NOT NULL DEFAULT true;
 ALTER TABLE orma_details ADD COLUMN IF NOT EXISTS draft jsonb;
+-- The price in rupees, for totals. value_text keeps the owner's words. Prices saved earlier are filled in once, only when they are plain digits after ₹ or INR.
+DO $$ BEGIN
+  IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'orma_deals' AND column_name = 'value_amount') THEN
+    ALTER TABLE orma_deals ADD COLUMN value_amount numeric(11, 2);
+    UPDATE orma_deals SET value_amount = regexp_replace(value_text, '[^0-9.]', '', 'g')::numeric
+      WHERE value_text ~* '^(₹|INR)[[:space:]]*([0-9]{1,9}|[0-9]{1,2}(,[0-9]{2})*,[0-9]{3}|[0-9]{3},[0-9]{3})([.][0-9]{1,2})?$'
+        AND length(regexp_replace(split_part(value_text, '.', 1), '[^0-9]', '', 'g')) < 10;
+  END IF;
+END $$;
 CREATE INDEX IF NOT EXISTS orma_promises_after ON orma_promises (after_id);
 
 CREATE TABLE IF NOT EXISTS orma_business (
@@ -795,7 +804,7 @@ export async function createPlanner(databaseUrl, openai, { perPerson, perDay, sp
          FROM orma_ai_usage WHERE user_id = $1 AND day >= date_trunc('month', now() AT TIME ZONE 'Asia/Kolkata')::date`, [userId])).rows[0];
     },
     // Saves one reviewed update: who it is about, their promises, details and deal news. All of it or none.
-    async confirm(userId, { customerId, name, company, isSample, deal: dealTitle, value, outcome, source, language, promises, details, scope = [], links = [], corrections: general = [], restored = [], reviews = [] }) {
+    async confirm(userId, { customerId, name, company, isSample, deal: dealTitle, value, amount = null, outcome, source, language, promises, details, scope = [], links = [], corrections: general = [], restored = [], reviews = [] }) {
       return asUser(userId, async client => {
         // One save at a time per owner, so two taps cannot create the same customer twice.
         await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [userId]);
@@ -835,7 +844,7 @@ export async function createPlanner(databaseUrl, openai, { perPerson, perDay, sp
         }
         for (const { corrections = [] } of details) general.push(...corrections);
         await saveLearning(client, userId, { customerId: customer.id, corrections: general, restored, reviews: customer.is_sample ? [] : reviews });
-        if (value) await client.query('UPDATE orma_deals SET value_text = $2 WHERE id = $1', [deal.id, value]);
+        if (value) await client.query('UPDATE orma_deals SET value_text = $2, value_amount = $3 WHERE id = $1', [deal.id, value, amount]);
         if (outcome) await setOutcome(client, deal.id, outcome);
         return { customerId: customer.id, dealId: deal?.id ?? null, isSample: customer.is_sample, promises: saved };
       });
@@ -843,9 +852,9 @@ export async function createPlanner(databaseUrl, openai, { perPerson, perDay, sp
     async saveOutcome(userId, dealId, outcome) {
       return asUser(userId, client => setOutcome(client, dealId, outcome));
     },
-    async saveDeal(userId, { dealId, title, value }) {
+    async saveDeal(userId, { dealId, title, value, amount = null }) {
       return (await asUser(userId, client => client.query(
-        'UPDATE orma_deals SET title = $2, value_text = $3 WHERE id = $1', [dealId, title, value]))).rowCount === 1;
+        'UPDATE orma_deals SET title = $2, value_text = $3, value_amount = $4 WHERE id = $1', [dealId, title, value, amount]))).rowCount === 1;
     },
     async saveCustomer(userId, { customerId, name, company }) {
       try {
@@ -1118,7 +1127,7 @@ export async function createPlanner(databaseUrl, openai, { perPerson, perDay, sp
         const results = [];
         for (const sql of [
           'SELECT id, name, company, is_sample, note, drafts_paused, created_at FROM orma_customers ORDER BY created_at DESC LIMIT 300',
-          `SELECT d.id, d.customer_id, d.title, d.value_text, d.outcome, d.created_at, greatest(d.created_at,
+          `SELECT d.id, d.customer_id, d.title, d.value_text, d.value_amount::float8, d.outcome, d.created_at, greatest(d.created_at,
              (SELECT max(p.created_at) FROM orma_promises p WHERE p.deal_id = d.id),
              (SELECT max(e.created_at) FROM orma_events e JOIN orma_promises p ON p.id = e.promise_id WHERE p.deal_id = d.id),
              (SELECT max(s.sent_at) FROM orma_next_steps s JOIN orma_promises p ON p.id = s.promise_id WHERE p.deal_id = d.id),

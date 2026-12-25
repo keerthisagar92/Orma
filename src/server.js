@@ -1,6 +1,7 @@
 import { gzipSync } from 'node:zlib';
 import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
+import { checkAmount, isAmount, readAmount } from './amounts.js';
 import { checkLinks, checkScope, linkRules, requestRules, scopeRules, scopeStates } from './agreement.js';
 import { createAuth, noticeVersion } from './auth.js';
 import { writeDigest } from './digest.js';
@@ -316,12 +317,13 @@ const readerSchema = {
       items: {
         type: 'object',
         additionalProperties: false,
-        required: ['person', 'company', 'deal', 'news', 'value_text', 'evidence'],
+        required: ['person', 'company', 'deal', 'news', 'value_text', 'value_amount', 'evidence'],
         properties: {
           ...about,
           deal: { type: ['string', 'null'] },
           news: { type: 'string', enum: Object.keys(dealNews) },
           value_text: { type: ['string', 'null'] },
+          value_amount: { type: ['number', 'null'] },
           evidence: { type: 'string' },
         },
       },
@@ -360,6 +362,13 @@ function readLabel(value) {
   const label = typeof value === 'string' ? maskDetails(value.replace(/\s+/g, ' ').trim()) : '';
   if (label.length > 60) throw new HttpError(400, 'Keep names and deal titles under 60 characters.');
   return label || null;
+}
+
+// The rupee amount the owner confirmed for a deal price. Without a choice from the page, the fixed rule reads the words.
+function readDealAmount({ value, amount }) {
+  if (amount === undefined) return readAmount(value);
+  if (amount !== null && !isAmount(amount)) throw new HttpError(400, 'Type the price in rupees as a number, such as 45000.');
+  return value ? amount : null;
 }
 
 const short = (value, max) => (typeof value === 'string' && value.trim() ? maskDetails(value.trim()).slice(0, max) : null);
@@ -511,6 +520,7 @@ function validateReaderResult(result, message, open, today, { chosen, known, les
   });
   result.deal_news = result.deal_news.filter(item => contains(item.evidence) && item.evidence.trim()
     && (item.news !== 'value' || (item.value_text?.trim() && contains(item.value_text))));
+  for (const item of result.deal_news) item.value_amount = item.news === 'value' ? checkAmount(item.value_text, item.value_amount) : null;
   result.promises = result.promises.filter(promise => {
     if (!contains(promise.evidence)) {
       result.notes.push('A possible promise could not be matched to an exact quote, so it was left out. Review the original update.');
@@ -903,7 +913,8 @@ const server = createServer(async (request, response) => {
             ? 'The whole message is about this_customer. Return its person and company on every item.'
             : 'person and company: the customer each item is about. person is a person’s name, company is a business name. Copy them exactly as the message writes them, without titles. If the sentence adds a grammatical ending to a name, leave the ending off. If it is clearly one of known_customers, even in another script or shortened, return that entry’s person and company exactly. If two entries fit, or no customer is named, both are null. Never return the owner, a partner, a supplier, or a product.',
           'deal: what the customer is buying or having done, in at most five words, such as “Kitchen and wardrobes”. If it is one of that customer’s listed deals, return that title exactly. An advance, a design, a quote, a sample or a meeting is a step, not a deal. If the message does not say, return null.',
-          'deal_news: only when the message clearly reports it. said_yes: the customer clearly agreed to go ahead, buy or book. said_no: the customer clearly refused or cancelled the whole deal. finished: all the work is delivered and nothing is left to do or pay. value: the message states the price of the whole deal; copy it into value_text, and never use an advance, a fee or the price of one part. A maybe, a question, interest, silence, or a promise to pay is not news. value_text is null for the other three.',
+          'deal_news: only when the message clearly reports it. said_yes: the customer clearly agreed to go ahead, buy or book. said_no: the customer clearly refused or cancelled the whole deal. finished: all the work is delivered and nothing is left to do or pay. value: the message states the price of the whole deal; copy it into value_text, and never use an advance, a fee or the price of one part. A maybe, a question, interest, silence, or a promise to pay is not news. One message can report two of these, so return one entry for each: “They agreed, the total is 45k” is said_yes and also value. value_text is null for the other three.',
+          'value_amount: value_text as a plain number of rupees, such as 120000 for “1.2 lakh”, “one lakh twenty thousand” or the same words in any language. Return null when the message is not exact, such as “around 50k”, “40 to 50 thousand”, “50k plus tax” or a price per person, when the currency is not rupees, and for the other three.',
           ...linkRules,
           ...requestRules,
           ...scopeRules,
@@ -955,7 +966,7 @@ const server = createServer(async (request, response) => {
       if (!sources.includes(body.source)) throw new HttpError(400, 'Choose where this came from.');
       if (!promises.length && !details.length && !scope.length && !outcome && !value) throw new HttpError(400, 'Tick at least one thing to save.');
       const saved = await planner.confirm(user.id, {
-        customerId, name, company, deal, value, outcome, source: body.source, language: short(body.language, 40), isSample: body.isSample === true, promises, details, scope, links,
+        customerId, name, company, deal, value, amount: readDealAmount({ value, amount: body.amount }), outcome, source: body.source, language: short(body.language, 40), isSample: body.isSample === true, promises, details, scope, links,
         corrections: [...removed, ...[['name', body.suggested?.person, name], ['deal', body.suggested?.deal, deal]].flatMap(([kind, before, chosen]) => {
           const phrase = readLabel(before);
           return phrase && chosen && phrase !== chosen ? [{ kind, phrase, chosen }] : [];
@@ -1010,7 +1021,8 @@ const server = createServer(async (request, response) => {
     if (request.method === 'POST' && request.url === '/api/deals/save') {
       const user = await signedIn(request);
       const body = await readJsonBody(request, 2_000);
-      if (!isId(body?.dealId) || !await planner.saveDeal(user.id, { dealId: body.dealId, title: readLabel(body.title), value: short(body.value, 60) })) {
+      const value = short(body?.value, 60);
+      if (!isId(body?.dealId) || !await planner.saveDeal(user.id, { dealId: body.dealId, title: readLabel(body.title), value, amount: readDealAmount({ value, amount: body.amount }) })) {
         throw new HttpError(404, 'This deal no longer exists.');
       }
       return reply(response, 200, { ok: true });
