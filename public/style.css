@@ -541,19 +541,6 @@ aside > .primary:hover { background: #f0f3fc; }
 }
 .relationship-header p { margin: 0; }
 .relationship-header h1 { margin: 4px 0 20px; }
-.relationship-overview {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  margin: 8px 0 30px;
-  padding: 18px 0;
-  background: #e9edf8;
-  border-radius: 12px;
-}
-.relationship-overview div { padding-inline: clamp(10px, 2.8vw, 28px); }
-.relationship-overview div + div { border-left: 1px solid #cad3e7; }
-.relationship-overview strong, .relationship-overview span { display: block; }
-.relationship-overview strong { font-size: 28px; line-height: 1.25; }
-.relationship-overview span { font-size: 13px; color: #43516a; }
 .relationship-grid { display: grid; grid-template-columns: minmax(0, 1fr); }
 .relationship-list {
   border: 1px solid var(--line);
@@ -595,8 +582,6 @@ aside > .primary:hover { background: #f0f3fc; }
   .relationship-grid { grid-template-columns: 1fr; gap: 14px; }
   .relationship-header { align-items: flex-start; flex-wrap: wrap; }
   .relationship-header .actions { margin: 0 0 10px; }
-  .relationship-overview { margin-bottom: 18px; }
-  .relationship-overview span { font-size: 11px; }
 }
 /* Workspace visual hierarchy and interaction feedback */
 .workspace {
@@ -629,14 +614,6 @@ aside nav button[aria-current] { color: #f8fff8; }
 .nav-selection { background: #3b5d4d; }
 .relationship-header { margin-bottom: 14px; }
 .relationship-header h1 { margin-bottom: 10px; }
-.relationship-overview {
-  background: #e8efe2;
-  border: 1px solid #dce6d6;
-  border-radius: 16px;
-  padding-block: 20px;
-}
-.relationship-overview div + div { border-color: #cbd9c8; }
-.relationship-overview span { color: #455b4e; }
 .relationship-list { border-radius: 16px; }
 .relationship-list .row { gap: 11px; }
 .relationship-list .row:hover { background: #f1f5ed; }
@@ -691,14 +668,6 @@ aside nav button[aria-current] { color: #f8fff8; }
 .toast-wrap .toast:active { transform: none; }
 @media (max-width: 850px) {
   aside nav { background: #233d36; border-color: #3b5d4d; }
-}
-.workspace .overview-number {
-  overflow: hidden;
-  font-variant-numeric: tabular-nums;
-}
-.workspace .overview-number span {
-  font: inherit;
-  color: inherit;
 }
 .note-actions { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .note-saved {
@@ -776,20 +745,6 @@ aside>button.primary {--edge:#98b491}
   button:is(.primary,.outline):enabled:is(:active,:hover){translate:none}
 }
 .week .days{grid-template-columns:repeat(7,minmax(0,1fr))}.week .days span{font:inherit;white-space:normal}
-.relationship-overview>div{text-align:center;min-width:0}
-.workspace .relationship-overview .overview-number{
-  display:grid;place-items:center;position:relative;
-  width:min(100%,clamp(58px,16vw,82px));aspect-ratio:1;margin:0 auto 8px;
-  border-radius:50%;background:#fffef8;color:#164636;
-  font-size:clamp(21px,5vw,30px);box-shadow:0 3px 7px #173d3210;
-}
-.overview-number svg{position:absolute;inset:0;width:100%;height:100%;transform:rotate(-90deg);color:#28785d}
-.relationship-overview>div:nth-child(2) svg{color:#cb8534}
-.relationship-overview>div:nth-child(3) svg{color:#537c91}
-@media(prefers-reduced-motion:no-preference){
-  .overview-number circle{animation:traceRing .8s ease-out backwards}
-  @keyframes traceRing{from{stroke-dashoffset:1}to{stroke-dashoffset:0}}
-}
 svg.elephant {width:60px;height:auto;flex:none}
 .brand svg.elephant {width:43px}
 .guide-bar {display:flex;justify-content:flex-end;margin-bottom:6px}
@@ -841,6 +796,10 @@ section.tour{position:sticky;top:24px;background:transparent;padding:14px 0;widt
 .brief{border:1px solid #d4dfd3;background:#fffef9;border-radius:20px;margin:18px 0;padding:18px}
 .brief-title,.brief-footer{display:flex;align-items:center;gap:12px}
 .brief-title h2{margin:0;font-size:21px}
+.counts{margin:12px 0 0;font-weight:600;color:#33463d}
+.first-note{background:#e9f1e2;padding:clamp(18px,3vw,32px);border-radius:24px}
+.first-note h2{margin:0}
+.first-note .composer .plain{padding-inline:4px;text-align:left;white-space:normal}
 .brief .actions{gap:4px;margin:14px 0}
 .brief .actions button{font-size:13px;padding:8px 12px}
 .brief [aria-pressed=true]{background:#214d3e;color:white;border-radius:30px}
@@ -1113,8 +1072,6 @@ aside button { white-space: nowrap; }
 .live-work .tour{position:static;max-width:510px;margin-inline:auto}
 .guide-layout{display:grid;align-items:start;gap:24px;grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
 .home-actions{min-width:0}
-.first-note{background:#e9f1e2;border:0;padding:clamp(18px,3vw,32px);border-radius:24px}
-.first-note h2{margin:10px 0}
 .preferences button{background:transparent;width:100%;justify-content:space-between;text-align:left}
 .preferences button+button{border-top:1px solid var(--line)}
 .preferences label{display:block;margin:12px 0}

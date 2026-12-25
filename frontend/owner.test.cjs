@@ -7,8 +7,8 @@ async function exercise(browser,width){
   page.setDefaultTimeout(8000);
   const errors=[];
   page.on('pageerror',e=>errors.push(e.message));
-  const saved={customers:[],deals:[],promises:[],nextSteps:[],business:null,answers:[],messages:[],reviews:[],style_edits:0,lessons:[],habits:{removed:[],missed:[],wording:[]}};
-  let fail=false;
+  const saved={customers:[],deals:[],promises:[],nextSteps:[],changes:[],business:null,answers:[],messages:[],reviews:[],style_edits:0,lessons:[],habits:{removed:[],missed:[],wording:[]}};
+  let fail=false;const added=[];
   await page.addInitScript(()=>{
     window.played=[];
     const synth=Object.assign(new EventTarget(),{
@@ -28,6 +28,7 @@ async function exercise(browser,width){
     const url=new URL(request.request().url());
     const route=url.pathname;
     if(['/','/app.js','/style.css','/inter.woff2'].includes(route))return request.fulfill({path:path.join(__dirname,'../public',route==='/'?'index.html':route)});
+    if(route==='/api/customers/add'){added.push(request.request().postDataJSON());return request.fulfill({status:201,json:{customerId:'c1',dealId:null}})}
     if(route==='/api/business/save')saved.business=request.request().postDataJSON();
     if(route==='/api/ask'&&fail)return request.fulfill({status:503,json:{error:'Temporarily unavailable'}});
     const json={'/api/me':{email:'tester@example.com',agreed:true,voice:true},'/api/overview':saved,'/api/business/save':{},'/api/ask':{answer:'No overdue promises.',promises:[]},'/api/transcribe':{text:'What is due?'},'/api/welcomed':{},'/api/usage':{used:{updates:0,voice_notes:0,spoken:0},free:{updates:20,voice_notes:10,spoken:5},resets:'2027-01-01'}}[route];
@@ -67,7 +68,11 @@ async function exercise(browser,width){
   await tour.getByText('Private note').waitFor();
   await click('Skip guide');
   await click('Home');
-  await click('Try a guided example');
+  await page.getByRole('heading',{name:'What did you last agree with a customer?'}).waitFor();
+  assert.equal(await page.locator('.brief,.week').count(),0);
+  await page.getByRole('button',{name:/^Try: /}).click();
+  assert.match(await page.getByLabel('Update or question').inputValue(),/^Meera will send/);
+  await click('See an example');
   await page.getByText(/proof gallery/i).first().waitFor();
   await click('Home');
   await see('Hello, Mira');
@@ -121,7 +126,7 @@ async function exercise(browser,width){
   await see("Set up my business");
   // Company names stay whole, spacing and capitals do not split a company, and deal totals add up.
   saved.business={owner:'Mira',name:'Example',industry:'Photography'};
-  const client=(id,name,company)=>({id,name,company,details:[],memory:[]});
+  const client=(id,name,company)=>({id,name,company,details:[],memory:[],warnings:[]});
   const deal=(id,customer_id,value_text,value_amount)=>({id,customer_id,title:'Album '+id,status:'closed',outcome:'won',value_text,value_amount,scope:[]});
   saved.customers=[client('c1','Asha','Sunrise Homes'),client('c2','Ravi','sunrise  homes')];
   saved.deals=[deal('d1','c1','1.2 lakh',120000),deal('d2','c2','INR 500.50',500.5),deal('d3','c2','around 50k',null)];
@@ -134,6 +139,22 @@ async function exercise(browser,width){
   await fits();
   await click('Deals');
   await page.getByRole('button',{name:'Completed 3 · ₹1,20,500.50, 1 not counted'}).waitFor();
+  // Adding by button and by typing. The same person is asked about before anything is sent.
+  await click('Customers');await click('Add customer');
+  await page.getByLabel('Name',{exact:true}).fill('asha');await click('Save');
+  await see('Is this someone you’ve already saved?');assert.equal(added.length,0);await fits();
+  await click('Yes, Asha, Sunrise Homes');await page.getByRole('heading',{name:'Asha'}).waitFor();
+  assert.equal(added[0].customerId,'c1');
+  await click('New deal');await see('Asha, Sunrise Homes');
+  await page.getByLabel('What are they buying?').fill('Album');await page.getByLabel('Price (optional)').fill('45k');await click('Save');
+  await page.getByRole('heading',{name:'Asha'}).waitFor();
+  assert.deepEqual([added[1].customerId,added[1].deal,added[1].value,added[1].amount],['c1','Album','45k',45000]);
+  await click('Home');await page.getByLabel('Update or question').fill('Add a new customer Rohan from Lotus Cafe');await click('Review update');
+  assert.equal(await page.getByLabel('Company (optional)').inputValue(),'Lotus Cafe');await fits();
+  await click('Save');await page.getByRole('heading',{name:'Asha'}).waitFor();
+  assert.deepEqual([added[2].customerId,added[2].person,added[2].company],[undefined,'Rohan','Lotus Cafe']);
+  await click('Home');await click('Ask Orma');await page.getByLabel('Your question').fill('lets start a deal with ravi');await click('Send question');
+  await see('Ravi, sunrise homes');
   assert.deepEqual(errors,[]);
   console.log(width,'owner flow passed');
   await page.close();

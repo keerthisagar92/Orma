@@ -1,32 +1,37 @@
 import {DealFilters, statusNames} from "./deal-filters.jsx";
-import {Directory} from "./companies.jsx";
+import {AddForm, Directory} from "./companies.jsx";
+import {similarCustomers} from "../src/deals.js";
 import { findMemoryRule, learnFromReply, memoryIntent } from "./memory.mjs";
 import { answerQuestion } from "./assistant.js";
-import { draftPromise, localDate, readNews } from "./promise-draft.js";
+import { draftPromise, localDate, readAddRequest, readNews } from "./promise-draft.js";
 import React, { useEffect, useState as state } from "react";
 import { AnimatePresence, motion, MotionConfig, useReducedMotion } from "motion/react";
 import { Minus, House, BookOpen, Users, Brain, ArrowRight, ArrowLeft, Mic, Plus, Check, ChevronRight, Lock, Send, Eye, EyeOff, Trash2, Clock, Leaf, RotateCcw, PenLine, CalendarDays, MessageCircle } from "lucide-react";
 import {blocker,choices,priorities} from "./agreements.mjs";
 // The live site fills this in. Without it, everything here is the made-up demo.
 export const Site=React.createContext(null);
-export function Composer({dictate,submit,recording=false,inputRef}) {
+export const firstExample="Meera will send the measurements on Friday";
+export function Composer({dictate,submit,recording=false,placeholder="Share an update or ask a question…",example}) {
+  const input=React.useRef(null);
   const [text,setText]=state("");
   const [choice,setChoice]=state("");
   const spoken=React.useRef(false);
   const value=text.trim();
-  const question=choice ? choice==="question" : /[?？]$|^(what|when|why|who|where|how|which|show|list|any|do i|did i|have i|can you)\b/i.test(value) || /(?:ആര്|ആരാണ്|എന്ത്|എന്താണ്|എപ്പോൾ|എപ്പോഴാണ്|എങ്ങനെ|कौन|क्या|कब|என்ன|எப்போது|ಯಾರು|ಯಾವಾಗ|ఎప్పుడు|ఎవరు)(?:[ ?]|$)/u.test(value);
+  const add=choice ? null : readAddRequest(value);
+  const question=choice ? choice==="question" : !add && (/[?？]$|^(what|when|why|who|where|how|which|show|list|any|do i|did i|have i|can you)\b/i.test(value) || /(?:ആര്|ആരാണ്|എന്ത്|എന്താണ്|എപ്പോൾ|എപ്പോഴാണ്|എങ്ങനെ|कौन|क्या|कब|என்ன|எப்போது|ಯಾರು|ಯಾವಾಗ|ఎప్పుడు|ఎవరు)(?:[ ?]|$)/u.test(value));
   function edit(next){
     setText(next);
     if(!next.trim()) setChoice("");
   }
   return <form className="composer" onSubmit={e=>{e.preventDefault();if(value&&!recording){submit(value,question,spoken.current);spoken.current=false;edit("")}}}>
     <div className="compose-line">
-      <input ref={inputRef} aria-label="Update or question" readOnly={recording} placeholder="Share an update or ask a question…" value={text} onChange={e=>{spoken.current=false;edit(e.target.value)}}/>
+      <input ref={input} aria-label="Update or question" readOnly={recording} placeholder={placeholder} value={text} onChange={e=>{spoken.current=false;edit(e.target.value)}}/>
       {dictate && <button type="button" title="Dictate" aria-label="Dictate" onClick={()=>dictate(words=>{spoken.current=true;edit([value,words].filter(Boolean).join(" "))})}><Mic/></button>}
       {value && !recording && <button type="submit" className="primary" aria-label={question?"Ask question":"Review update"} title={question?"Ask question":"Review update"}><ArrowRight/></button>}
     </div>
-    {value && <div className="intent"><span>{question?"Ask a question":"Review before saving"}</span>
+    {value && <div className="intent"><span>{add?(add.deal?"Start a deal":"Add a customer"):question?"Ask a question":"Review before saving"}</span>
       <button type="button" onClick={()=>setChoice(question?"update":"question")}>{question?"Use as update":"Ask instead"}</button></div>}
+    {example && !value && <button type="button" className="plain" onClick={()=>{edit(example);input.current.focus()}}>Try: “{example}”</button>}
   </form>
 }
 export function TestDate({today, baseline, change, live=false, sample=false}) {
@@ -58,6 +63,7 @@ export function Brief({items,today,open,rows=priorities(items,today)}) {
       <small>Today’s priorities</small>
       <h2>{urgent ? urgent+" "+(urgent===1?"item needs":"items need")+" your attention" : "You’re caught up for today"}</h2>
     </div></div>
+    {!!rows.length && <Counts rows={rows}/>}
     {!!rows.length && <div className="actions">{["All","Your next steps","Waiting"].map(f=>
       <button key={f} className="plain" aria-pressed={filter===f} onClick={()=>{setFilter(f);expand(false)}}>{f}</button>)}</div>}
     {(expanded?shown:shown.slice(0,4)).map(r=>
@@ -66,7 +72,7 @@ export function Brief({items,today,open,rows=priorities(items,today)}) {
         <span><strong>{r.name} · {r.action}</strong><em>{r.reason}</em></span>
         <span>{r.due && date(r.due).slice(0,-5)} <ChevronRight size={16}/></span>
       </button>)}
-    {!shown.length && <p>{rows.length?"Nothing in this view.":"No open promises. Start with a conversation."}</p>}
+    {!shown.length && <p>{rows.length?"Nothing in this view.":"No open promises. Type what you agreed in the box above."}</p>}
     {shown.length>4 && <button className="plain" onClick={()=>expand(!expanded)}>{expanded?"Show fewer":"Show all "+shown.length}</button>}
   </section>;
 }
@@ -414,38 +420,10 @@ export function Guide({close,industry}) {
       </div>
     </section>;
 }
-export function OverviewCounts({rows}){
+function Counts({rows}){
   const count=(...labels)=>rows.filter(row=>labels.includes(row.label)).length;
   const overdue=count("Overdue");
-  const totals=[
-    [count("Today","Overdue","Follow up","Check status"),overdue?"Due today ("+overdue+" overdue)":"Due today"],
-    [count("Waiting","On hold"),"Waiting"],
-    [count("Upcoming","No date","Quiet"),"Pending"]
-  ];
-  return <div className="relationship-overview">{totals.map(([value,label])=>
-    <div key={label}><CountRing key={value} count={value}/><span>{label}</span></div>)}</div>
-}
-export function CountRing({count}) {
-  const reduced = useReducedMotion();
-  const [value, setValue] = state(0);
-  useEffect(() => {
-    if (reduced) return;
-    let frame;
-    const start = performance.now();
-    function tick(now) {
-      const progress = Math.min(1, Math.max(0, (now-start)/800));
-      setValue(Math.floor(count * (1-(1-progress)**2)));
-      if (progress < 1) frame = requestAnimationFrame(tick);
-    }
-    frame = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(frame);
-  }, [count, reduced]);
-  return <strong className="overview-number" aria-label={String(count)}>
-    <svg viewBox="0 0 80 80" aria-hidden="true">
-      <circle cx="40" cy="40" r="37" fill="none" stroke="currentColor" strokeWidth="4" pathLength="1" strokeDasharray="1"/>
-    </svg>
-    <span aria-hidden="true">{reduced ? count : value}</span>
-  </strong>;
+  return <p className="counts">{count("Today","Overdue","Follow up","Check status")} due today{overdue>0 && " ("+overdue+" overdue)"} · {count("Waiting","On hold")} waiting · {count("Upcoming","No date","Quiet")} pending</p>;
 }
 export function Week({items,today}) {
   const open = items.flatMap(x => x.tasks).filter(t => !t[4]);
@@ -629,9 +607,42 @@ export function App() {
     N(value);
     review(value);
   }
-  function review(value){
+  // Opens the Add form when the message asks for a new customer or deal. The owner checks it before anything is saved.
+  function openAdd(text){
+    const start=readAddRequest(text);
+    if(start) add({start,text});
+    return Boolean(start);
+  }
+  function add(request={}){
+    if(page!=="Add") K(page);
+    D({add:request});
+    go("Add");
+  }
+  function addCustomer(read,index){
+    const [name,company,job,price]=["name","company","title","value"].map(read);
+    const known=items[index], who=known?.name||name||company, firm=known?.company||company;
+    const same=(one,other)=>(one||"").toLowerCase()===(other||"").toLowerCase();
+    const log=[date(today)+" · "+(job?"Deal added: "+job:"Customer added")];
+    if(known && (!job || !known.job)){
+      I(items.map((x,i)=>i===index?{...x,company:firm,...(job && {job,price,log:[...log,...x.log]})}:x));
+      open(index);
+    } else {
+      if(items.some(x=>same(x.name,who) && same(x.job,job) && same(x.company,firm))) throw new Error(job?who+" already has a deal called “"+job+"”.":"You already have a customer with this name and company. Add a surname or company to tell them apart.");
+      I([{name:who,company:firm,job,price,tasks:[],log},...items]);
+      open(0);
+    }
+    S(job?"Deal saved until you exit or reload.":known?"Already saved. This is their page.":"Customer saved until you exit or reload.");
+  }
+  // “Meera” in an update means the saved Meera Nair and her deal, when only one customer fits.
+  const samePerson=(one,other)=>one.name===other.name && (one.company||"")===(other.company||"");
+  function drafted(text){
+    const next=draftPromise(text,today), known=next.name ? similarCustomers(items,next) : [];
+    return known.length===1 ? {...next,name:known[0].name,company:known[0].company||next.company,job:known[0].job,price:known[0].price} : next;
+  }
+  function review(value,asUpdate=false){
+    if(!asUpdate && openAdd(value)) return;
     const news=value===example ? null : readNews(value,items);
-    D(news ? {news,text:value.trim()} : value===example ? {...demo.records[0],question:"",note:"",log:[]} : draftPromise(value,today));
+    D(news ? {news,text:value.trim()} : value===example ? {...demo.records[0],question:"",note:"",log:[]} : drafted(value));
     go("Confirm");
   }
   function saveNews(customer,task=-1){
@@ -664,7 +675,7 @@ export function App() {
       }
       return [...t.slice(0,4),null,old?.[5]||(draft.tasks.some(u=>u[0]===t[5])?t[5]:null)];
     });
-    const confirmed={...previous,...draft,tasks:[...(previous?.tasks||[]).filter(t=>!replacements.some(u=>u[0]===t[0])),...replacements],
+    const confirmed={...previous,...draft,company:draft.company?.trim()||previous?.company||"",tasks:[...(previous?.tasks||[]).filter(t=>!replacements.some(u=>u[0]===t[0])),...replacements],
       log:[...changes,date(today)+" · Confirmed from update “"+note.trim()+"”",...(previous?.log||[])]};
     if(previous){
       I(items.map((x,j)=>j===i?{...confirmed,note:x.note,question:x.question}:x));
@@ -779,22 +790,27 @@ export function App() {
     if (!note.trim()) return S("Enter an update first.");
     review(note);
   })}<p className="hint">Orma pre-fills common promise phrases. Check the customer, action and date before saving.</p></>;
+  else if (page === "Add") body = <AddForm key={draft.add.text} customers={items.map((x,id)=>({...x,id})).filter((x,i,all)=>all.findIndex(y=>samePerson(x,y))===i)}
+    customer={draft.add.customer} start={draft.add.start} save={addCustomer} asUpdate={draft.add.text && (()=>{N(draft.add.text);review(draft.add.text,true)})}
+    price={<label>Price in rupees (optional)<input name="value" type="number" min="1"/></label>}/>;
   else if (page === "Confirm" && draft.news) {
     const {customer,task}=draft.news, who=items[customer], promise=who?.tasks[task];
     body = <>{title("Review update", promise ? "Did this happen?" : "Save this as a note?")}
       <article>{who && <small>{who.name}</small>}{promise && <h2>{promise[0]}</h2>}
         <p>From your update: “{draft.text}”</p>
         {promise && <p>{promise[2] ? who.name+" promised this." : "You promised this."} Marking it as done updates {who.name}’s page.</p>}
-        {!who && <label>Who is this about?<select value="" onChange={e=>D({...draft,news:{customer:Number(e.target.value),task:-1}})}><option value="" disabled>Choose a customer</option>{items.map((x,i)=><option key={i} value={i}>{x.name}</option>)}</select></label>}
+        {!who && <label>Who is this about?<select value="" onChange={e=>D({...draft,news:{customer:Number(e.target.value),task:-1}})}><option value="" disabled>Choose a customer</option>{items.map((x,i)=><option key={i} value={i}>{x.name}{items.some((y,j)=>j!==i && y.name===x.name) && x.job && " · "+x.job}</option>)}</select></label>}
       </article>
       <div className="actions">{promise && btn("Yes, mark as done",()=>saveNews(customer,task),<Check/>)}
         {who && btn("Save as a note",()=>saveNews(customer),null,promise?"outline":"primary")}
-        {btn("It’s a new promise",()=>D(draftPromise(draft.text,today)),null,"plain")}</div></>;
+        {btn("It’s a new promise",()=>D(drafted(draft.text)),null,"plain")}</div></>;
   }
-  else if (page === "Confirm") body = <>{title("Review update", "Check the details")}{form(save, <>{["name", "job", "price"].map((k, i) => <div key={k}>{field(["Customer", "Project (optional)", "Amount in INR (optional)"][i], draft[k], (v) => D({ ...draft, [k]: v }), i === 2 ? "number" : "text", i === 0)}</div>)}{draft.tasks.map((t, i) => <motion.article key={i} initial={reduceMotion ? false : { opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.24, ease: "easeOut" }}>{field("Promise " + (i + 1), t[0], (v) => update(i, 0, v))}{field("Due date", t[1], (v) => update(i, 1, v), "date")}<div className="actions">{btn(t[2] ? "Customer: " + (draft.name || "Unspecified") : "Owner: " + owner, () => update(i, 2, !t[2]), <Users />, "outline")}{btn(t[3] ? "Shared" : "Private", () => update(i, 3, !t[3]), t[3] ? <Eye /> : <Lock />, "outline")}{draft.tasks.length > 1 && btn("Remove", () => D({ ...draft, tasks: draft.tasks.filter((_, j) => i !== j) }), <Trash2 />, "plain")}</div></motion.article>)}{btn("Add promise", () => D({ ...draft, tasks: [...draft.tasks, ["", "", false, false]] }), <Plus />, "plain")}</>, mode ? "Confirm and save" : "Sign in to save")}{btn("Edit original update", () => go("Capture"), <PenLine />, "plain")}</>;
+  else if (page === "Confirm") body = <>{title("Review update", "Check the details")}{form(save, <>{["name", "company", "job", "price"].map((k, i) => <div key={k}>{field(["Customer", "Company (optional)", "Project (optional)", "Amount in INR (optional)"][i], draft[k] ?? "", (v) => D({ ...draft, [k]: v }), i === 3 ? "number" : "text", i === 0)}</div>)}{draft.tasks.map((t, i) => <motion.article key={i} initial={reduceMotion ? false : { opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.24, ease: "easeOut" }}>{field("Promise " + (i + 1), t[0], (v) => update(i, 0, v))}{field("Due date", t[1], (v) => update(i, 1, v), "date")}<div className="actions">{btn(t[2] ? "Customer: " + (draft.name || "Unspecified") : "Owner: " + owner, () => update(i, 2, !t[2]), <Users />, "outline")}{btn(t[3] ? "Shared" : "Private", () => update(i, 3, !t[3]), t[3] ? <Eye /> : <Lock />, "outline")}{draft.tasks.length > 1 && btn("Remove", () => D({ ...draft, tasks: draft.tasks.filter((_, j) => i !== j) }), <Trash2 />, "plain")}</div></motion.article>)}{btn("Add promise", () => D({ ...draft, tasks: [...draft.tasks, ["", "", false, false]] }), <Plus />, "plain")}</>, mode ? "Confirm and save" : "Sign in to save")}{btn("Edit original update", () => go("Capture"), <PenLine />, "plain")}</>;
   else if (["Home", "Customers", "Deals"].includes(page)) {
-    const home = page === "Home";
+    const home = page === "Home", fresh = home && !items.length;
     const priorityRows=priorities(items,today);
+    // The demo keeps one record per deal, so a person with two deals is counted once, under the first.
+    const personOf=p=>items.findIndex(x=>samePerson(x,p));
     const directory = <div className="relationship-list">{list.map(customer => {
       const next = due(customer);
       const status = page==="Deals" ? statusNames[demoStatus(customer)] : customer.question ? "Reply needed" : next ? next[1] === today ? "Due today" : date(next[1]) : "Up to date";
@@ -804,11 +820,12 @@ export function App() {
         <span><strong>{customer.name}</strong><span>{summary}</span></span>
         <small className={customer.question || next?.[1] <= today ? "amber" : "relationship-status"}>{status}</small><ChevronRight />
       </motion.button>;
-    })}{!list.length && <div className="list-empty"><p>{items.length ? "No customers match this view." : "Add a conversation to start building a customer record."}</p></div>}</div>;
+    })}{!list.length && <div className="list-empty"><p>{items.length ? "No customers match this view." : page==="Deals" ? "No deals yet. Start one from a customer’s page." : "No customers yet. Add one, or save an update about them."}</p></div>}</div>;
     body = <>
       <header className="relationship-header">
         <div><p>{home ? date(today)+" \u00b7 "+biz : biz}</p><h1>{home ? "Hello, " + owner : pageLabel(page)}</h1></div>
-        {home && <TestDate sample={mode==="Sample"} today={today} baseline={mode==="Sample" ? "2026-12-25" : localDate(new Date())} change={H}/>}
+        {page==="Customers" && btn("Add customer",()=>add(),<Plus/>,"outline")}
+        {home && !fresh && <TestDate sample={mode==="Sample"} today={today} baseline={mode==="Sample" ? "2026-12-25" : localDate(new Date())} change={H}/>}
       </header>
       {home && mode==="Sample" && <details key={industry.name} className="demo-menu"><summary>Demo controls</summary><div>
         <label className="switch-demo">Sample industry
@@ -821,19 +838,22 @@ export function App() {
         {btn("Next day (testing only)",()=>H(new Date(Date.parse(today)+864e5).toISOString().slice(0,10)),<CalendarDays/>,"plain")}
         {btn("Reset sample",()=>{if(confirm("Reset this industry’s sample data? Your changes to this sample will be lost.")) start(industry,null,true)},<RotateCcw/>,"plain")}
       </div></div></details>}
-      {home && mode==="Demo" && <p>{biz} · {sector}</p>}
+      {home && !fresh && mode==="Demo" && <p>{biz} · {sector}</p>}
       {home ? <motion.div key={industry.name} variants={overviewEntrance} initial={reduceMotion ? false : "hidden"} animate="visible">
-        <Brief rows={priorityRows} open={open}/>
-        <OverviewCounts rows={priorityRows}/>
+        {fresh ? <section className="first-note"><h2>What did you last agree with a customer?</h2>
+          <Composer dictate={dictate} submit={fromHome} placeholder="Type or speak…" example={firstExample}/>
+          <div className="actions">{btn("Add a customer",()=>add(),<Plus/>,"outline")}{sector!=="Other" && btn("See an example",()=>{capture();N(example)},null,"plain")}</div>
+        </section> : <>
         <Composer dictate={dictate} submit={fromHome}/>
+        <Brief rows={priorityRows} open={open}/>
         <Week items={items} today={today}/>
         <motion.div className="relationship-grid" variants={reduceMotion ? undefined : panelEntrance}>
           <section><div className="section-heading"><h2>Follow up</h2></div>{directory}</section>
-        </motion.div>
+        </motion.div></>}
       </motion.div> : <>
-        {page==="Customers" ? <Directory people={rows.map(p=>({...p,id:p.i}))}
-          deals={rows.map(p=>({id:p.i,title:p.job || "Deal",value:p.price ? money(p.price) : "",amount:Number(p.price),closed:["completed","lost"].includes(demoStatus(p)),status:statusNames[demoStatus(p)]}))}
-          tasks={priorities(items,today)} open={open} history={p=>p.log.length?p.log.map((line,i)=><p key={i}>{line}</p>):<p>No history yet.</p>}>
+        {page==="Customers" ? <Directory people={rows.filter(p=>personOf(p)===p.i).map(p=>({...p,id:p.i}))}
+          deals={rows.filter(p=>p.job).map(p=>({id:personOf(p),page:p.i,title:p.job,value:p.price ? money(p.price) : "",amount:Number(p.price),closed:["completed","lost"].includes(demoStatus(p)),status:statusNames[demoStatus(p)]}))}
+          tasks={priorities(items,today).map(row=>({...row,id:personOf(items[row.id]),page:row.id}))} open={open} history={p=>{const log=items.filter(x=>samePerson(x,p)).flatMap(x=>x.log);return log.length?log.map((line,i)=><p key={i}>{line}</p>):<p>No history yet.</p>}}>
         <input placeholder="Search customers or projects" aria-label="Search" value={query} onChange={event => Q(event.target.value)} />
           {directory}
         </Directory> : <>
@@ -912,7 +932,7 @@ export function App() {
   else if (page === "Customer") body = <><header className="customer-heading"><b className="avatar">{c.name.split(" ").map(part => part[0]).join("").slice(0, 2)}</b><div>{title(c.job || "Customer", c.name)}</div></header><p>{money(c.price)} · {c.tasks.filter((t) => !t[4]).length} open promises</p>{c.decision && <p>Proposal {c.decision}</p>}<div className="actions">{btn("Preview shared page", () => go("Shared"), <Eye />)}{btn("Simulate WhatsApp send", () => {
     event("Share simulated");
     S("Demo only. No message sent.");
-  }, <Send />, "outline")}</div><div className="customer-tabs" role="group" aria-label="Customer views">
+  }, <Send />, "outline")}{btn("New deal", () => add({customer:{...c,id}}), <Plus />, "outline")}</div><div className="customer-tabs" role="group" aria-label="Customer views">
     {["Now", "History", "Facts", "Results"].map(view => <button key={view} aria-pressed={tab === view} onClick={() => T(view)}>
       {tab === view && <motion.span layoutId="customer-view-selection" className="view-selection" transition={selectionTransition} />}
       <span>{view}</span>
@@ -935,16 +955,20 @@ export function App() {
     event.preventDefault();
     const newDate = new FormData(event.currentTarget).get("newDate");
     if (newDate && newDate !== t[1]) taskEdit(i, 1, newDate);
-  }}><input aria-label="New due date" name="newDate" type="date" defaultValue={t[1]} required /><button className="outline">Change date</button></form>{btn("No longer needed", () => taskEdit(i, 4, "Closed"), null, "outline")}</div></article>)}{btn(c.paused ? "Resume assistant" : "Pause assistant", () => patch({ paused: !c.paused }), null, "outline")}</> : tab === "Facts" ? <article><h2>Customer details</h2>{c.job && <p>{c.job}</p>}<p>{money(c.price)}</p><form key={id} onSubmit={event => {
+  }}><input aria-label="New due date" name="newDate" type="date" defaultValue={t[1]} required /><button className="outline">Change date</button></form>{btn("No longer needed", () => taskEdit(i, 4, "Closed"), null, "outline")}</div></article>)}{btn(c.paused ? "Resume assistant" : "Pause assistant", () => patch({ paused: !c.paused }), null, "outline")}</> : tab === "Facts" ? <article><h2>Customer details</h2>{c.job && <p>{c.job}</p>}<p>{money(c.price)}</p><form key={id} onBlur={event => {
+    // Leaving without pressing Save used to lose what was typed.
+    const [note, company] = ["relationship-note", "company"].map(name => event.currentTarget.elements[name].value.trim());
+    if (note !== (c.note || "") || company !== (c.company || "")) patch({ note, company });
+  }} onSubmit={event => {
     event.preventDefault();
-    const note = String(new FormData(event.currentTarget).get("relationship-note") || "").trim();
-    patch({ note, company: new FormData(event.currentTarget).get("company").trim() });
+    const [note, company] = ["relationship-note", "company"].map(name => event.currentTarget.elements[name].value.trim());
+    patch({ note, company });
     setNoteSave(previous => previous + 1);
   }}><label>Company (optional)<input name="company" maxLength={60} defaultValue={c.company || ""} onChange={()=>setNoteSave(0)}/></label><label>Private note<textarea name="relationship-note" onChange={() => setNoteSave(0)} defaultValue={c.note || ""} placeholder="Add preferences or details to remember next time" /></label><div className="note-actions"><button className="primary">Save details</button>
     {noteSave > 0 && <motion.span key={noteSave} role="status" className="note-saved"
       initial={reduceMotion ? false : { opacity: 0, scale: 0.9 }}
       animate={{ opacity: 1, scale: 1 }}
-      transition={{ type: "spring", stiffness: 440, damping: 20 }}><Check size={17} /> Note saved until you exit or reload</motion.span>}
+      transition={{ type: "spring", stiffness: 440, damping: 20 }}><Check size={17} /> Details saved until you exit or reload</motion.span>}
     </div></form></article> : <article className="relationship-history">{(tab === "History" ? c.log : c.tasks.filter((t) => t[4]).map((t) => t[0] + " · " + t[4])).map((r, i) => <p key={i}>{r}</p>)}{(tab === "History" && !c.log.length || tab === "Results" && !c.tasks.some((t) => t[4])) && "No activity yet."}</article>}</motion.div></>;
   return <MotionConfig reducedMotion="user">{inside && <aside>{logo}<p>{biz} · {mode}</p><nav aria-label="Main navigation">
   {Object.entries(nav).map(([name, Icon]) => {
@@ -954,6 +978,6 @@ export function App() {
       <Icon /><span>{pageLabel(name)}</span>
     </button>;
   })}
-</nav>{!["Home","Capture","Confirm"].includes(page) && btn("New update", capture, <Plus />)}{btn("Exit demo", () => exitDemo("Welcome"), <RotateCcw />, "plain")}</aside>}
-<motion.main key={page} initial={reduceMotion ? false : { opacity: 0, y: 11 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.28, ease: "easeOut" }} className={inside ? "workspace" : ""}>{welcome ? body : <div className={watch?"split-guide":""}><div className={inside ? "content" : "narrow"}>{!guest && !inside && !watch && <div className="guide-bar">{guideLink}</div>}{!inside ? guest ? <div className="line"><b>{biz}</b>{btn("Back", () => go("Customer"), <ArrowLeft />, "plain")}</div> : top : !nav[page] && btn("Back", () => go(page === "Confirm" ? "Capture" : page === "Capture" ? back : "Home"), <ArrowLeft />, "plain")}{body}</div>{watch && <Guide industry={industry} close={()=>setWatch(false)}/>}</div>}</motion.main>{inside && <OrmaChat open={chatOpen} setOpen={setChatOpen} conversation={conversation} question={question} setQuestion={setQuestion} ask={ask} dictate={dictate}/>}<Feedback message={msg} clear={S}/></MotionConfig>;
+</nav>{!["Home","Capture","Confirm","Add"].includes(page) && btn("New update", capture, <Plus />)}{btn("Exit demo", () => exitDemo("Welcome"), <RotateCcw />, "plain")}</aside>}
+<motion.main key={page} initial={reduceMotion ? false : { opacity: 0, y: 11 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.28, ease: "easeOut" }} className={inside ? "workspace" : ""}>{welcome ? body : <div className={watch?"split-guide":""}><div className={inside ? "content" : "narrow"}>{!guest && !inside && !watch && <div className="guide-bar">{guideLink}</div>}{!inside ? guest ? <div className="line"><b>{biz}</b>{btn("Back", () => go("Customer"), <ArrowLeft />, "plain")}</div> : top : !nav[page] && btn("Back", () => go(page === "Confirm" ? "Capture" : ["Capture","Add"].includes(page) ? back : "Home"), <ArrowLeft />, "plain")}{body}</div>{watch && <Guide industry={industry} close={()=>setWatch(false)}/>}</div>}</motion.main>{inside && <OrmaChat open={chatOpen} setOpen={setChatOpen} conversation={conversation} question={question} setQuestion={setQuestion} ask={text=>openAdd(text)||ask(text)} dictate={dictate}/>}<Feedback message={msg} clear={S}/></MotionConfig>;
 }

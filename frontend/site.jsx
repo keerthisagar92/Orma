@@ -1,11 +1,12 @@
 // The live site: Google sign-in and each owner's own saved data, drawn with the same parts as the demo.
 import {useVoice} from "./voice.jsx";
-import {Directory} from "./companies.jsx";
+import {AddForm, Directory} from "./companies.jsx";
+import {readAddRequest} from "./promise-draft.js";
 import React, { useContext, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { motion, MotionConfig } from "motion/react";
 import { ArrowLeft, ArrowRight, BookOpen, Brain, Check, ChevronRight, Eye, House, Lock, Mic, Plus, Send, UserRound, Users } from "lucide-react";
-import { App, Brief, Composer, OverviewCounts, Elephant, Feedback, Guide, OrmaChat, Site, TestDate, Week } from "./app.jsx";
+import { App, Brief, Composer, Elephant, firstExample, Feedback, Guide, OrmaChat, Site, TestDate, Week } from "./app.jsx";
 import { call, clock, day, dealTitle, groupByCustomer, isoDay, isDoubtful, isOpen, livePriorities, messageWords, nameOf, planUse, reviewScore, shortDay, when } from "./live.mjs";
 import { industries } from "./industries.mjs";
 import { maskDetails } from "../public/mask.js";
@@ -246,8 +247,7 @@ function CustomerRows({ customers, empty }) {
 }
 
 function Home() {
-  const promiseInput = useRef(null);
-  const { saved, dictate, startUpdate, ask } = useContext(Live);
+  const { saved, dictate, startUpdate, startAdd, ask, me } = useContext(Live);
   const pasted = useRef(false);
   const {guide,setGuide,voice}=useContext(Live);
   const {previewDate,setPreviewDate} = useContext(Live);
@@ -265,36 +265,35 @@ function Home() {
       startUpdate(text, "customer");
     } else pasted.current = true;
   }
+  const fresh = !saved.customers.length && !rows.length;
+  const box = more => <div onPaste={paste} onInput={event => { if (!event.target.value) pasted.current = false; }}>
+    <Composer {...more} recording={!!voice.phase} dictate={dictate} submit={(text, question, spoken) => {
+      if (question) ask(text,spoken);
+      else if (pasted.current) startUpdate(text, "customer");
+      else startAdd(text) || startUpdate(text, "owner");
+      pasted.current = false;
+    }}/>
+  </div>;
   return <>
     <header className="relationship-header"><div><p>{day(today)}{saved.business && ` · ${saved.business.name}`}</p><h1 tabIndex={-1}>{saved.business ? `Hello, ${saved.business.owner}` : "What needs you today"}</h1></div>
-      <TestDate live today={today} baseline={actual} change={value=>setPreviewDate(value===actual ? "" : value)}/>
+      {!fresh && <TestDate live today={today} baseline={actual} change={value=>setPreviewDate(value===actual ? "" : value)}/>}
       </header>
     <div className={guide?"guide-layout":""}>
     {guide && <Guide industry={industries.find(item => item.name === saved.business?.industry) ?? industries[0]} close={() => setGuide(false)}/>}
     <div className="home-actions">
-    <Brief rows={rows} open={id => go(`#customer/${id}`)}/>
-    <OverviewCounts rows={rows}/>
-    {!saved.customers.length && !rows.length && <article className="first-note">
-      <Elephant/><h2>What happened with your customer?</h2>
-      <p>Include their name and what changed. If someone promised to do something, add who and when. You can share both in one message.</p>
-      <button type="button" className="primary" onClick={() => promiseInput.current?.focus()}>Add your first update <ArrowRight/></button>
-      <button type="button" className="plain" onClick={()=>go("#new")}>Try a guided example</button>
-    </article>}
-    <div onPaste={paste} onInput={event => { if (!event.target.value) pasted.current = false; }}>
-      <Composer inputRef={promiseInput} recording={!!voice.phase} dictate={dictate} submit={(text, question, spoken) => {
-        if (question) ask(text,spoken);
-        else startUpdate(text, pasted.current ? "customer" : "owner");
-        pasted.current = false;
-      }}/>
-    </div>
+    {fresh ? <section className="first-note"><h2>What did you last agree with a customer?</h2>
+      {box({ placeholder: me.voice ? "Type, speak or paste a chat…" : "Type or paste a chat…", example: firstExample })}
+      <div className="actions"><button type="button" className="outline" onClick={() => go("#add")}>Add a customer<Plus/></button>
+        <button type="button" className="plain" onClick={() => go("#new")}>See an example</button></div>
+    </section> : <>{box()}<Brief rows={rows} open={id => go(`#customer/${id}`)}/></>}
 
     {!saved.business && <article className="setup-reminder"><h2>Finish setting up your business</h2><p>Add your business name and services so Orma can personalise your workspace and draft more useful replies.</p>
       <button type="button" className="outline" onClick={() => go("#business")}>Set up my business<ArrowRight/></button></article>}
-    <Week items={week} today={today}/>
+    {!fresh && <><Week items={week} today={today}/>
     <div className="relationship-grid">
       <section><div className="section-heading"><h2>Follow up</h2></div>
-        <CustomerRows customers={saved.customers.filter(customer => attention.has(customer.id))} empty={saved.customers.length ? "Nothing needs you right now." : "Start by telling Orma what you agreed with a customer."}/></section>
-    </div>
+        <CustomerRows customers={saved.customers.filter(customer => attention.has(customer.id))} empty="Nothing needs you right now."/></section>
+    </div></>}
     </div>
     </div>
   </>;
@@ -312,19 +311,34 @@ function Deals({ part }) {
       const customer = saved.customers.find(item => item.id === deal.customer_id);
       const next = deal.next && `Next: ${deal.next.promise_text} (${owedNames[deal.next.owed_by].toLowerCase()}${deal.next.due_at ? `, ${shortDay(deal.next.due_at)}` : ""})`;
       return customer && <Row key={deal.id} customer={customer} title={nameOf(customer)} deal={deal} text={[dealTitle(deal), deal.value_text, deal.status === "needs_you" ? deal.why : next || deal.why].filter(Boolean).join(" · ")}/>;
-    })}{!deals.length && <div className="list-empty"><p>{saved.deals.length ? "No deals here." : "No deals yet. Orma starts one when you save an update."}</p></div>}</div></>;
+    })}{!deals.length && <div className="list-empty"><p>{saved.deals.length ? "No deals here." : "No deals yet. Start one from a customer’s page, or save an update."}</p></div>}</div></>;
 }
 
 function Customers() {
   const { saved } = useContext(Live);
   const [search, setSearch] = useState("");
-  return <><h1 tabIndex={-1}>Customers</h1>
+  return <><div className="section-heading"><h1 tabIndex={-1}>Customers</h1><button type="button" className="outline" onClick={() => go("#add")}>Add customer<Plus/></button></div>
     <Directory people={saved.customers.map(p=>({...p,note:[p.note,remember(p)].filter(Boolean).join(" ")}))}
       deals={saved.deals.map(d=>({id:d.customer_id,title:dealTitle(d),closed:d.status==="closed",status:dealLabel(d),value:d.value_text,amount:d.value_amount}))}
       tasks={livePriorities(saved,isoDay(Date.now()))} open={id=>go("#customer/"+id)} history={p=><History id={p.id}/>}>
       <input type="search" aria-label="Search customers" placeholder="Search customers" value={search} onChange={event => setSearch(event.target.value)}/>
-      <CustomerRows customers={saved.customers.filter(customer => nameOf(customer).toLowerCase().includes(search.trim().toLowerCase()))} empty={saved.customers.length ? "No customer matches." : "No customers yet. Orma adds them when you save an update."}/>
+      <CustomerRows customers={saved.customers.filter(customer => nameOf(customer).toLowerCase().includes(search.trim().toLowerCase()))} empty={saved.customers.length ? "No customer matches." : "No customers yet. Add one, or save an update about them."}/>
     </Directory></>;
+}
+
+// #add for someone new, #add/<customer> for a new deal, or opened by typing “add a new customer Rohan”.
+function Add({ id, start: request }) {
+  const { saved, changed, startUpdate } = useContext(Live);
+  const customer = saved.customers.find(item => item.id === id);
+  if (id && !customer) return <><h1 tabIndex={-1}>Customer not found</h1><p>This customer no longer exists.</p></>;
+  async function save(read, customerId) {
+    const added = await call("/api/customers/add", { customerId, person: read("name"), company: read("company"), deal: read("title"), value: read("value"), amount: readAmount(read("amount")), isSample: Boolean(read("sample")) });
+    await changed(added.dealId ? "Deal saved." : customerId ? "Already saved. This is their page." : "Customer saved.");
+    go(`#customer/${added.customerId}`);
+  }
+  return <AddForm customers={saved.customers} customer={customer} start={request?.start} save={save} asUpdate={request && (() => startUpdate(request.text, "owner"))}
+    price={<PriceInputs label="Price (optional)"/>}
+    sample={<label className="check"><input type="checkbox" name="sample"/> This is made up. Let me jump ahead to the due dates.</label>}/>;
 }
 
 // What a customer sent from the shared page. Nothing changes until the owner chooses.
@@ -539,6 +553,7 @@ function Customer({ id, part }) {
       {(customer.note || remember(customer)) && <section className="customer-note">{customer.note && <p>{customer.note}</p>}{remember(customer) && <p>{remember(customer)}</p>}</section>}
       {customer.details.filter(detail => detail.kind === "question" && !detail.resolved_at).map(detail => <DetailCard key={detail.id} detail={detail}/>)}
       {deals.map(deal => <DealCard key={deal.id} deal={deal}/>)}{!deals.length && <p>No deals yet.</p>}
+      <button type="button" className="outline" onClick={() => go(`#add/${id}`)}>New deal<Plus/></button>
       <Act run={async () => { await call("/api/customers/pause", { customerId: id, paused: !customer.drafts_paused }); return customer.drafts_paused ? "Saved. Orma will draft messages again." : "Saved. Orma will not draft messages for this customer."; }}>{customer.drafts_paused ? "Resume assistant" : "Pause assistant"}</Act>
       <Hint>{customer.drafts_paused ? "Paused. You still get reminders, without drafted messages." : "Pausing stops drafted messages for this customer. Reminders still appear."}</Hint>
     </>}
@@ -751,7 +766,7 @@ function industryExamples(name){
   ];
 }
 function NewUpdate({ start }) {
-  const { saved, me, dictate, language, setLanguage,voice,countPlan } = useContext(Live);
+  const { saved, me, dictate, startAdd, language, setLanguage,voice,countPlan } = useContext(Live);
   const [form, setForm] = useState({ text: start?.text ?? "", speaker: start?.speaker ?? "customer", source: "whatsapp", customerId: "", isSample: false });
   const [found, setFound] = useState(null);
   const [status, setStatus] = useState("");
@@ -763,13 +778,14 @@ function NewUpdate({ start }) {
   const results = useRef(null);
   const set = more => setForm(previous => ({ ...previous, ...more }));
 
-  async function read(more = {}, person = "") {
+  async function read(more = {}, person = "", asUpdate = false) {
     if (reading.current) return;
     // Hidden in the box itself, so the owner sees exactly what was sent.
     const next = { ...form, ...more };
     next.text = maskDetails(next.text);
     setForm(next);
     if (!next.text.trim()) return setStatus("Paste or type an update first.");
+    if (!asUpdate && startAdd(next.text)) return;
     reading.current = true;
     setBusy(true);
     lastRead.current = next.text;
@@ -790,7 +806,7 @@ function NewUpdate({ start }) {
     reading.current = false;
     setBusy(false);
   }
-  useEffect(() => { if (start) read(); }, []);
+  useEffect(() => { if (start) read({}, "", true); }, []);
 
   function edit(event) {
     const input = event.nativeEvent.inputType ?? "";
@@ -837,7 +853,7 @@ function NewUpdate({ start }) {
 
 /* The signed-in workspace */
 
-const pages = { home: Home, deals: Deals, customers: Customers, customer: Customer, memory: Memory, business: Business, account: Account, new: NewUpdate };
+const pages = { home: Home, deals: Deals, customers: Customers, customer: Customer, memory: Memory, business: Business, account: Account, new: NewUpdate, add: Add };
 const navigation = [["home", "Home", House], ["deals", "Deals", BookOpen], ["customers", "Customers", Users], ["account","Settings",UserRound]];
 const readHash = () => { const [name, ...parts] = location.hash.slice(1).split("/"); return Object.hasOwn(pages, name) ? [name, ...parts] : ["home"]; };
 
@@ -850,6 +866,7 @@ function Workspace({ me, signedOut }) {
   const [question, setQuestion] = useState("");
   const [pending,setPending]=useState(false);
   const [update, setUpdate] = useState(null);
+  const [adding, setAdding] = useState(null);
   const voice=useVoice(me.voice,setMessage,route[0],chatOpen);
   const {language,setLanguage,dictate}=voice;
   const [guide,setGuide]=useState(false);
@@ -887,7 +904,7 @@ function Workspace({ me, signedOut }) {
   }
   useEffect(() => {
     load();
-    const move = () => { if(readHash()[0]!=="home")setGuide(false);setRoute(readHash()); setChatOpen(false); if (!location.hash.startsWith("#new")) setUpdate(null); };
+    const move = () => { if(readHash()[0]!=="home")setGuide(false);setRoute(readHash()); setChatOpen(false); if (!location.hash.startsWith("#new")) setUpdate(null); if (location.hash !== "#add") setAdding(null); };
     addEventListener("hashchange", move);
     return () => removeEventListener("hashchange", move);
   }, []);
@@ -922,6 +939,15 @@ function Workspace({ me, signedOut }) {
     setUpdate({ text, speaker });
     go("#new");
   }
+  // Opens the Add form when the message asks for a new customer or deal. Nothing is saved until the owner checks it.
+  function startAdd(text) {
+    const start = readAddRequest(text);
+    if (!start) return false;
+    setAdding({ start, text });
+    setChatOpen(false);
+    go("#add");
+    return true;
+  }
 
   const [name, id, part] = route;
   const Page = pages[name];
@@ -935,22 +961,22 @@ function Workspace({ me, signedOut }) {
     } else go("#home");
   }
   const mood=voice.phase==="Listening"?"listening":voice.phase||pending?"thinking":voice.speaking?"speaking":/saved|done/i.test(message)?"saved":chatOpen && conversation.at(-1)?.summary.endsWith("?")?"curious":"idle";
-  return <Live.Provider value={{ me, saved, changed, dictate, ask, startUpdate, language, setLanguage, voice,guide,setGuide,previewDate,setPreviewDate,finishSetup,plan,countPlan,first:firstVisit.current }}>
+  return <Live.Provider value={{ me, saved, changed, dictate, ask, startUpdate, startAdd, language, setLanguage, voice,guide,setGuide,previewDate,setPreviewDate,finishSetup,plan,countPlan,first:firstVisit.current }}>
     <aside className="live-sidebar" data-mood={mood}><span className="brand"><Elephant/>Orma</span><p>{me.email}</p>
       <nav aria-label="Main navigation">{navigation.map(([key, label, Icon]) => {
-        const selected = key === name || (key==="account" && ["business","memory"].includes(name)) || (key === "customers" && name === "customer");
+        const selected = key === name || (key==="account" && ["business","memory"].includes(name)) || (key === "customers" && ["customer","add"].includes(name));
         return <button key={key} aria-current={selected ? "page" : undefined} onClick={() => go("#" + key)}>{selected && <motion.span layoutId="navigation-selection" className="nav-selection"/>}<Icon/><span>{label}</span></button>;
       })}</nav>
       {["customer","customers","deals"].includes(name) && <button className="primary" onClick={() => go("#new")}>New update<Plus/></button>}
     </aside>
     <main className="workspace live-work"><div key={place} className="content">
       {name==="business" && firstVisit.current && <button className="plain" onClick={finishSetup}>Skip for now <ArrowRight/></button>}
-      {["customer","new","business","memory"].includes(name) && !(name==="business" && firstVisit.current) && <button className="plain" onClick={() => go(name === "customer" ? "#customers" : ["memory","business"].includes(name)?"#account":"#home")}><ArrowLeft/>Back</button>}
+      {["customer","new","add","business","memory"].includes(name) && !(name==="business" && firstVisit.current) && <button className="plain" onClick={() => go(name === "add" && id ? `#customer/${id}` : ["customer","add"].includes(name) ? "#customers" : ["memory","business"].includes(name)?"#account":"#home")}><ArrowLeft/>Back</button>}
       {["home","new"].includes(name) && plan?.notes.map(note => <p key={note} className="plan-note" role="status">{note}</p>)}
-      {saved ? <Page key={place} id={id} part={name === "deals" ? id : part} start={update}/> : <p role="status">{message ? <button className="outline" onClick={load}>Try again</button> : "Loading…"}</p>}
+      {saved ? <Page key={place + (adding?.text ?? "")} id={id} part={name === "deals" ? id : part} start={name === "add" ? adding : update}/> : <p role="status">{message ? <button className="outline" onClick={load}>Try again</button> : "Loading…"}</p>}
     </div></main>
     {!chatOpen && voice.indicator}
-    <OrmaChat voice={voice} mood={mood} busy={pending} open={chatOpen} setOpen={setChatOpen} conversation={conversation} ask={ask} question={question} setQuestion={setQuestion} dictate={dictate}
+    <OrmaChat voice={voice} mood={mood} busy={pending} open={chatOpen} setOpen={setChatOpen} conversation={conversation} ask={(text, spoken) => startAdd(text) || ask(text, spoken)} question={question} setQuestion={setQuestion} dictate={dictate}
       />
     <Feedback message={message} clear={setMessage}/>
   </Live.Provider>;

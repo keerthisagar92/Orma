@@ -1,4 +1,5 @@
-import React, {useState} from "react";
+import React, {useRef, useState} from "react";
+import {similarCustomers} from "../src/deals.js";
 import {totalLabel} from "../src/amounts.js";
 
 export function Directory({people, deals, tasks, open, history, children}) {
@@ -49,13 +50,13 @@ function Company({name,contacts,deals,tasks,open,history}) {
     </article>)}
     <h3>Promises and follow-ups</h3>
     {!pending.length && <p>No open items.</p>}
-    {pending.map((t,i)=><button key={i} className="company-row" onClick={()=>open(t.id)}>
+    {pending.map((t,i)=><button key={i} className="company-row" onClick={()=>open(t.page??t.id)}>
       <span>{t.action}<small>{members.get(t.id)}</small></span><span>{[t.label,t.due].filter(Boolean).join(" · ")}</span>
     </button>)}
     { [false,true].map(closed=><React.Fragment key={String(closed)}>
       <h3>{closed?"Closed deals":"Active deals"}</h3>
       {!work.some(d=>d.closed===closed) && <p>None yet.</p>}
-      {work.filter(d=>d.closed===closed).map((d,i)=><button key={i} className="company-row" onClick={()=>open(d.id)}>
+      {work.filter(d=>d.closed===closed).map((d,i)=><button key={i} className="company-row" onClick={()=>open(d.page??d.id)}>
         <span>{d.title}<small>{members.get(d.id)} · {d.status}</small></span><span>{d.value || "Price pending"}</span>
       </button>)}
     </React.Fragment>)}
@@ -65,4 +66,47 @@ function Company({name,contacts,deals,tasks,open,history}) {
 function ContactHistory({render}) {
   const [show,setShow] = useState(false);
   return <details onToggle={e=>setShow(e.currentTarget.open)}><summary>History</summary>{show && render()}</details>;
+}
+
+// One form for a new customer, a new deal, or both. customer is set when it opens from their page, and start holds what was typed.
+// save gets a reader for the boxes and the saved customer the owner chose, if any.
+export function AddForm({customers,customer,start,price,sample,save,asUpdate}) {
+  const label=p=>[p.name,p.company].filter(Boolean).join(", ");
+  const [picked,pick]=useState(()=>{
+    if(customer) return customer;
+    const known=start?.deal ? similarCustomers(customers,start) : [];
+    return known.length===1 ? known[0] : null;
+  });
+  const [same,setSame]=useState([]);
+  const [busy,setBusy]=useState(false);
+  const [error,setError]=useState("");
+  const form=useRef(null);
+  async function send(checked,id){
+    const fields=new FormData(form.current);
+    const read=name=>String(fields.get(name)??"").trim();
+    setError("");
+    if(!picked && !read("name") && !read("company")) return setError("Add their name or company first.");
+    if(read("value") && !read("title")) return setError("Add what they are buying, so the price has a deal.");
+    const known=picked||checked ? [] : similarCustomers(customers,{name:read("name"),company:read("company")});
+    setSame(known);
+    if(known.length) return;
+    setBusy(true);
+    try { await save(read,picked?.id??id); }
+    catch(problem){ setError(problem.message); setBusy(false); }
+  }
+  return <><h1 tabIndex={-1}>{picked||start?.deal?"New deal":"Add a customer"}</h1>
+    <form ref={form} onInput={()=>setSame([])} onSubmit={event=>{event.preventDefault();send()}}>
+      {picked ? <p>For <strong>{label(picked)}</strong>{!customer && <button type="button" className="plain" onClick={()=>pick(null)}>Someone else</button>}</p> : <>
+        <label>Name<input name="name" maxLength={60} defaultValue={start?.name}/></label>
+        <label>Company (optional)<input name="company" maxLength={60} defaultValue={start?.company}/></label></>}
+      <label>What are they buying?{!picked && " (optional)"}<input name="title" required={!!picked} maxLength={60} defaultValue={start?.title} placeholder="Such as kitchen design"/></label>
+      {price}{!picked && sample}
+      {!same.length && <button className="primary" disabled={busy}>{busy?"Saving…":"Save"}</button>}
+    </form>
+    {!!same.length && <article role="alert"><h2>Is this someone you’ve already saved?</h2><div className="actions">
+      {same.map(p=><button type="button" className="outline" key={p.id} disabled={busy} onClick={()=>send(true,p.id)}>Yes, {label(p)}</button>)}
+      <button type="button" className="outline" disabled={busy} onClick={()=>send(true)}>No, add someone new</button></div></article>}
+    {error && <p className="error" role="alert">{error}</p>}
+    {asUpdate && <button type="button" className="plain" onClick={asUpdate}>Read what I typed as an update instead</button>}
+  </>;
 }

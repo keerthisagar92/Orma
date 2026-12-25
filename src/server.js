@@ -1014,6 +1014,19 @@ const server = createServer(async (request, response) => {
       if (!isId(customerId)) throw new HttpError(400, 'Choose a customer first.');
       return reply(response, 200, { events: await planner.listEvents(user.id, customerId) });
     }
+    if (request.method === 'POST' && request.url === '/api/customers/add') {
+      const user = await signedIn(request);
+      const body = await readJsonBody(request, 2_000);
+      const [name, company, deal] = [body?.person, body?.company, body?.deal].map(readLabel);
+      const value = short(body?.value, 60);
+      const customerId = body?.customerId ?? null;
+      if (customerId !== null && !isId(customerId)) throw new HttpError(404, 'This customer no longer exists.');
+      if (!customerId && !name && !company) throw new HttpError(400, 'Add their name or company first.');
+      if (value && !deal) throw new HttpError(400, 'Add what they are buying, so the price has a deal.');
+      return reply(response, 201, await planner.addCustomer(user.id, {
+        customerId, name, company, deal, value, amount: readDealAmount({ value, amount: body.amount }), isSample: body.isSample === true,
+      }));
+    }
     if (request.method === 'POST' && request.url === '/api/customers/save') {
       const user = await signedIn(request);
       const body = await readJsonBody(request, 2_000);

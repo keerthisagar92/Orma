@@ -47,8 +47,6 @@ aside button { white-space: nowrap; }
 .live-work .tour{position:static;max-width:510px;margin-inline:auto}
 .guide-layout{display:grid;align-items:start;gap:24px;grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
 .home-actions{min-width:0}
-.first-note{background:#e9f1e2;border:0;padding:clamp(18px,3vw,32px);border-radius:24px}
-.first-note h2{margin:10px 0}
 .preferences button{background:transparent;width:100%;justify-content:space-between;text-align:left}
 .preferences button+button{border-top:1px solid var(--line)}
 .preferences label{display:block;margin:12px 0}

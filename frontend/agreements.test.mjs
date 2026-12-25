@@ -31,4 +31,23 @@ assert.deepEqual(news('Meera prefers light oak'),{customer:0,task:-1});
 assert.deepEqual(news('Rohan visited the showroom'),{customer:-1,task:-1});
 for(const text of ['I will send Meera a quote tomorrow.','Meera promised to send measurements on Friday','I’ll call Arun','Send quote to Meera tomorrow']) assert.equal(news(text),null,text);
 assert.equal(readNews('Meera sent the first design',[]),null);
+
+// A whole-message request opens the Add form. Anything with more in it stays an update.
+const {readAddRequest,draftPromise}=await import('./promise-draft.js');
+const request=(name='',company='',title='',deal=false)=>({deal,name,company,title});
+assert.deepEqual(readAddRequest('Add a new customer Rohan'),request('Rohan'));
+assert.deepEqual(readAddRequest('add customer rohan das from Lotus Cafe.'),request('Rohan Das','Lotus Cafe'));
+assert.deepEqual(readAddRequest('Can you add a new customer called Rohan?'),request('Rohan'));
+assert.deepEqual(readAddRequest('Add Rohan as a customer'),request('Rohan'));
+assert.deepEqual(readAddRequest('Rohan is a new customer'),request('Rohan'));
+assert.deepEqual(readAddRequest('New customer: Rohan'),request('Rohan'));
+assert.deepEqual(readAddRequest('add a customer'),request());
+assert.deepEqual(readAddRequest('lets start a deal with meera'),request('Meera','','',true));
+assert.deepEqual(readAddRequest('Let’s start a new deal with Meera Nair for a kitchen'),request('Meera Nair','','Kitchen',true));
+assert.deepEqual(readAddRequest('New deal for Meera'),request('Meera','','',true));
+for(const text of ['','Meera sent the first design','I will add a new customer Rohan tomorrow','New customer visited today','Rohan is a new customer. He wants a kitchen',
+  'New customer Rohan will send measurements','Meera agreed to the deal','What deals are open?','Add 2 lakh to the deal','Rohan is a new customer and wants a quote']) assert.equal(readAddRequest(text),null,text);
+const drafted=draftPromise('Rohan from Lotus Cafe will send the logo on 2026-12-30','2026-12-25');
+assert.deepEqual([drafted.name,drafted.company,drafted.tasks[0][0]],['Rohan','Lotus Cafe','Send the logo']);
+assert.equal(draftPromise('Meera Nair will send the logo','2026-12-25').name,'Meera Nair');
 console.log('Agreement checks passed');

@@ -17,6 +17,13 @@ export function matchCustomers(customers, { name, company }) {
   });
 }
 
+// Saved customers who might be the person typed, so the owner is asked before a second record is made. “Meera” may be “Meera Nair”.
+export function similarCustomers(customers, { name, company }) {
+  const matches = matchCustomers(customers, { name, company });
+  const sameStart = (one, other) => `${one} `.startsWith(`${other} `) || `${other} `.startsWith(`${one} `);
+  return customers.filter(saved => matches.includes(saved) || (plain(name) && plain(saved.name) && sameStart(plain(saved.name), plain(name))));
+}
+
 export const isOpen = promise => ['open', 'due'].includes(promise.status);
 
 // promises and steps belong to this deal. details belong to its customer.

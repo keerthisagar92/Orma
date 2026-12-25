@@ -856,6 +856,32 @@ export async function createPlanner(databaseUrl, openai, { perPerson, perDay, sp
       return (await asUser(userId, client => client.query(
         'UPDATE orma_deals SET title = $2, value_text = $3, value_amount = $4 WHERE id = $1', [dealId, title, value, amount]))).rowCount === 1;
     },
+    // A customer the owner added by hand, a new deal for a saved one, or both together.
+    async addCustomer(userId, { customerId, name, company, deal, value, amount, isSample }) {
+      try {
+        return await asUser(userId, async client => {
+          // The same lock as confirm, so two taps cannot add the same deal twice.
+          await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [userId]);
+          const id = customerId ?? randomUUID();
+          if (customerId) {
+            const known = await client.query('UPDATE orma_customers SET company = coalesce(company, $2) WHERE id = $1', [id, company]);
+            if (!known.rowCount) throw new OwnerChoice('This customer no longer exists. Choose again.');
+          } else {
+            await client.query('INSERT INTO orma_customers (id, user_id, name, company, is_sample) VALUES ($1, $2, $3, $4, $5)', [id, userId, name, company, isSample]);
+          }
+          if (!deal) return { customerId: id, dealId: null };
+          const { rowCount } = await client.query(
+            "SELECT 1 FROM orma_deals WHERE customer_id = $1 AND lower(title) = lower($2) AND (outcome IS NULL OR outcome = 'accepted')", [id, deal]);
+          if (rowCount) throw new OwnerChoice(`They already have an open deal called “${deal}”.`);
+          const dealId = randomUUID();
+          await client.query('INSERT INTO orma_deals (id, customer_id, title, value_text, value_amount) VALUES ($1, $2, $3, $4, $5)', [dealId, id, deal, value, amount]);
+          return { customerId: id, dealId };
+        });
+      } catch (error) {
+        if (error.code === '23505') throw new OwnerChoice('You already have a customer with this name and company. Add a surname or company to tell them apart.');
+        throw error;
+      }
+    },
     async saveCustomer(userId, { customerId, name, company }) {
       try {
         return (await asUser(userId, client => client.query(

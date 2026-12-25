@@ -2,7 +2,7 @@
 const dateAtEnd = /\s+(?:(?:on|by)\s+)?(\d{4}-\d{2}-\d{2}|today|tomorrow|(?:next\s+)?(?:sunday|monday|tuesday|wednesday|thursday|friday|saturday))$/i;
 const personName = "[\\p{L}][\\p{L}'’-]*(?:\\s+[\\p{L}][\\p{L}'’-]*){0,2}";
 const recipientAtEnd = new RegExp(`\\s+to\\s+(${personName})$`, "iu");
-const customerPromise = new RegExp(`^(${personName})\\s+(?:promised to|will|agreed to)\\s+(.+)$`, "iu");
+const customerPromise = new RegExp(`^(${personName}?)(?:\\s+from\\s+(${personName}))?\\s+(?:promised to|will|agreed to)\\s+(.+)$`, "iu");
 
 export function localDate(day) {
   const pad = value => String(value).padStart(2, "0");
@@ -62,12 +62,41 @@ export function draftPromise(note, referenceDate) {
   const owner = statement.match(/^i\s+(?:promised to|will|agreed to)\s+(.+)$/i);
   const customer = !owner && statement.match(customerPromise);
   const recipient = owner?.[1].match(recipientAtEnd);
-  const action = owner ? owner[1].slice(0, recipient?.index ?? owner[1].length) : customer?.[2] ?? statement;
+  const action = owner ? owner[1].slice(0, recipient?.index ?? owner[1].length) : customer?.[3] ?? statement;
   return {
     name: capitalized(recipient?.[1] ?? customer?.[1] ?? ""),
+    company: capitalized(customer?.[2] ?? ""),
     job: "",
     price: "",
     tasks: [[action.charAt(0).toUpperCase() + action.slice(1), resolveDate(due?.[1], referenceDate), Boolean(customer), false]],
     log: []
   };
+}
+
+// Reads “add a new customer Rohan from Lotus Cafe” or “let’s start a deal with Meera for a kitchen”.
+// Returns what to fill in the Add form, or null when the message is anything else. The owner checks it before saving.
+// shortcut: simple English, and the whole message must be the request; anything more is read as an update.
+const nameWord = "(?!(?:a|an|the|to|on|by|in|at|of|for|from|with|about|and|or|as|is|was|has|had|who|that|this|my|me|wants|needs|said|asked|called|named)(?!\\p{L}))\\p{L}[\\p{L}\\p{M}'’.-]*";
+const who = `(?<name>${nameWord}(?:\\s+${nameWord}){0,2})`;
+const company = "(?:,?\\s+(?:from|at|of)\\s+(?<company>.{1,60}))?";
+const lead = "^(?:(?:please|can you|could you|i (?:want|need) to|i['’]d like to|let['’]?s|let us)\\s+)*";
+const client = "(?:new\\s+)?(?:customer|client)";
+const deal = "(?:new\\s+)?(?<deal>deal)(?:\\s+(?:with|for)\\s+" + who + ")?(?:\\s+(?:for|about)\\s+(?:(?:a|an|the|her|his|their)\\s+)?(?<title>.{1,60}))?$";
+const addRequests = [
+  `${lead}(?:add|create|save|make)\\s+(?:an?\\s+|my\\s+)?${client}(?:\\s+record)?(?:\\s*:)?(?:\\s+(?:called|named|for))?(?:\\s+${who})?${company}$`,
+  `${lead}(?:add|save)\\s+${who}${company}\\s+as\\s+(?:an?\\s+|my\\s+)?${client}$`,
+  `^${who}\\s+is\\s+(?:a|my)\\s+new\\s+(?:customer|client)${company}$`,
+  `${lead}(?:start|open|create|begin|add|make)\\s+(?:a\\s+|another\\s+)?${deal}`,
+].map(pattern => new RegExp(pattern, "iu"));
+const bareRequests = [`^new\\s+(?:customer|client)(?:\\s*:)?\\s+${who}${company}$`, `^${deal.replace("(?:new\\s+)?", "new\\s+")}`].map(pattern => new RegExp(pattern, "iu"));
+
+export function readAddRequest(text) {
+  const words = text.trim().replace(/[.!?]+$/, "").replace(/\s+/g, " ");
+  if (/\b(?:will|shall|promised|agreed|going to)\b|['’]ll\b|\p{L}{3}[.!?] /iu.test(words) || words.length > 160) return null;
+  let found = addRequests.map(pattern => words.match(pattern)).find(Boolean);
+  // Without “add”, only a capital letter tells “New customer Rohan” from “New customer visited”.
+  if (!found) found = bareRequests.map(pattern => words.match(pattern)).find(match => match && !/^[a-z]/.test(match.groups.name ?? ""));
+  if (!found) return null;
+  const { name = "", company = "", title = "", deal } = found.groups;
+  return { deal: Boolean(deal), name: capitalized(name), company: company.trim(), title: title.charAt(0).toUpperCase() + title.slice(1) };
 }

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { dateWarnings, dealStatus, matchCustomers } from '../src/deals.js';
+import { dateWarnings, dealStatus, matchCustomers, similarCustomers } from '../src/deals.js';
 
 const now = new Date('2026-12-25T06:00:00Z');
 const deal = { id: 'd', outcome: null, last_activity: '2026-12-24T06:00:00Z' };
@@ -79,4 +79,16 @@ test('a customer promise that waits for the owner does not make the deal wait fo
   const result = dealStatus(deal, { promises, steps: [], details: [], now: new Date('2026-12-25T12:00:00+05:30') });
   assert.equal(result.status, 'talking');
   assert.match(result.why, /You promised the next step/);
+});
+
+test('asks about a customer who might already be saved, without joining different names', () => {
+  const saved = [{ id: 1, name: 'Meera Nair', company: null }, { id: 2, name: 'Arun', company: 'Lotus Cafe' }, { id: 3, name: null, company: 'Hillview' }];
+  const ids = typed => similarCustomers(saved, { name: '', company: '', ...typed }).map(customer => customer.id);
+  assert.deepEqual(ids({ name: 'meera' }), [1]);
+  assert.deepEqual(ids({ name: 'Meera Nair Rao' }), [1]);
+  assert.deepEqual(ids({ name: 'Arun', company: 'Other Shop' }), [2]);
+  assert.deepEqual(ids({ company: 'hillview' }), [3]);
+  assert.deepEqual(ids({ name: 'Mee' }), []);
+  assert.deepEqual(ids({ name: 'Rohan' }), []);
+  assert.deepEqual(ids({}), []);
 });
