@@ -14,4 +14,21 @@ assert.match(plan()[0].reason,/without confirmation/);
 a[4]='Kept';
 assert.equal(plan()[0].action,'Call');
 assert.equal(plan()[0].label,'Upcoming');
+
+// Only words about the future make a promise. News updates a saved promise, and anything else is a note.
+const {readNews}=await import('./promise-draft.js');
+const {industries,workspace}=await import('./industries.mjs');
+const saved=workspace(industries[0],'2026-12-25').records;
+const news=text=>readNews(text,saved);
+assert.deepEqual(news('Meera sent the first design'),{customer:0,task:0});
+assert.deepEqual(news('Meera sent measurements.'),{customer:0,task:1});
+assert.deepEqual(news('I called Meera'),{customer:0,task:2});
+assert.deepEqual(news('I shared the wood samples with Arun'),{customer:1,task:0});
+assert.deepEqual(news('First design is done'),{customer:0,task:0});
+assert.deepEqual(news('Meera has not sent the first design yet'),{customer:0,task:-1});
+assert.deepEqual(news('Meera liked the first design'),{customer:0,task:-1});
+assert.deepEqual(news('Meera prefers light oak'),{customer:0,task:-1});
+assert.deepEqual(news('Rohan visited the showroom'),{customer:-1,task:-1});
+for(const text of ['I will send Meera a quote tomorrow.','Meera promised to send measurements on Friday','I’ll call Arun','Send quote to Meera tomorrow']) assert.equal(news(text),null,text);
+assert.equal(readNews('Meera sent the first design',[]),null);
 console.log('Agreement checks passed');

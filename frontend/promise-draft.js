@@ -29,6 +29,32 @@ function resolveDate(phrase, referenceDate) {
 
 const capitalized = value => value.replace(/(^|\s)(\p{L})/gu, (_, space, letter) => space + letter.toUpperCase());
 
+const irregular = { send: "sent", pay: "paid", give: "gave", get: "got", make: "made", do: "did", choose: "chose", bring: "brought", meet: "met" };
+const pastOf = verb => irregular[verb] ?? (verb.endsWith("e") ? verb + "d" : /[^aeiou]y$/.test(verb) ? verb.slice(0, -1) + "ied" : verb + "ed");
+const handover = ["send", "share", "supply"];
+const finished = ["done", "finished", "completed", "received"];
+const smallWords = ["a", "an", "the", "to", "for", "of", "and", "with"];
+const wordsOf = text => text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+
+// Sorts out messages that are not promises. Returns null for a promise, or the customer the news is about and the
+// saved promise it finishes, each -1 when not clear. The owner confirms before anything changes.
+// shortcut: simple English rules, and a message with both news and a promise is read as a promise; the live app's AI reads both.
+export function readNews(note, customers) {
+  if (!customers.length || /\b(?:will|shall|promised to|agreed to|going to)\b|['’]ll\b/i.test(note)) return null;
+  const words = wordsOf(note);
+  const named = customers.flatMap((customer, index) => words.includes(wordsOf(customer.name)[0]) ? [index] : []);
+  const past = words.some(word => finished.includes(word) || Object.values(irregular).includes(word) || /[^e]ed$/.test(word));
+  if (!past && !named.some(index => wordsOf(customers[index].name)[0] === words[0])) return null;
+  const undone = /\b(?:not|never)\b|n['’]t\b/i.test(note);
+  const matches = undone ? [] : (named.length ? named : customers.map((_, index) => index)).flatMap(customer => customers[customer].tasks.flatMap((task, index) => {
+    const [verb, ...rest] = wordsOf(task[0]);
+    const verbs = handover.includes(verb) ? handover : [verb];
+    const happened = finished.some(word => words.includes(word)) || verbs.some(word => words.includes(pastOf(word)));
+    return !task[4] && happened && rest.every(word => smallWords.includes(word) || words.includes(word)) ? [{ customer, task: index }] : [];
+  }));
+  return matches.length === 1 ? matches[0] : { customer: named.length === 1 ? named[0] : -1, task: -1 };
+}
+
 export function draftPromise(note, referenceDate) {
   const sentence = note.trim().replace(/[.!?]+$/, "");
   const due = sentence.match(dateAtEnd);

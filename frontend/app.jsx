@@ -2,7 +2,7 @@ import {DealFilters, statusNames} from "./deal-filters.jsx";
 import {Directory} from "./companies.jsx";
 import { findMemoryRule, learnFromReply, memoryIntent } from "./memory.mjs";
 import { answerQuestion } from "./assistant.js";
-import { draftPromise, localDate } from "./promise-draft.js";
+import { draftPromise, localDate, readNews } from "./promise-draft.js";
 import React, { useEffect, useState as state } from "react";
 import { AnimatePresence, motion, MotionConfig, useReducedMotion } from "motion/react";
 import { Minus, House, BookOpen, Users, Brain, ArrowRight, ArrowLeft, Mic, Plus, Check, ChevronRight, Lock, Send, Eye, EyeOff, Trash2, Clock, Leaf, RotateCcw, PenLine, CalendarDays, MessageCircle } from "lucide-react";
@@ -627,8 +627,20 @@ export function App() {
     if(isQuestion){ask(value);setChatOpen(true);return}
     K("Home");
     N(value);
-    D(value===example ? {...demo.records[0],question:"",note:"",log:[]} : draftPromise(value,today));
+    review(value);
+  }
+  function review(value){
+    const news=value===example ? null : readNews(value,items);
+    D(news ? {news,text:value.trim()} : value===example ? {...demo.records[0],question:"",note:"",log:[]} : draftPromise(value,today));
     go("Confirm");
+  }
+  function saveNews(customer,task=-1){
+    const line=date(today)+" · "+(task<0 ? draft.text : items[customer].tasks[task][0]+" · Kept");
+    I(items.map((x,i)=>i!==customer ? x : {...x,log:[line,...x.log],tasks:x.tasks.map((t,j)=>j===task ? [...t.slice(0,4),"Kept",t[5]] : t)}));
+    J(customer);
+    D(null);
+    go("Customer");
+    S(task<0 ? "Note saved until you exit or reload." : "Promise marked as done.");
   }
   function capture() {
     K(inside ? page : "Welcome");
@@ -765,9 +777,20 @@ export function App() {
   </>;
   else if (page === "Capture") body = <>{title("New update", "What happened?")}<p>Speak, type or paste your conversation. Review every detail before saving.</p><textarea aria-label="Update" value={note} onChange={(e) => N(e.target.value)} placeholder={sector==="Other"?"What did you and your customer agree to?":example.split("\n")[1]} /><div className="actions">{(mode==="Sample" || sector!=="Other") && btn("Use "+industry.name.toLowerCase()+" example", () => N(example), null, "plain")}{btn("Dictate", () => dictate(text => N(previous => [previous, text].filter(Boolean).join(" "))), <Mic />, "outline")}</div>{btn("Review update", () => {
     if (!note.trim()) return S("Enter an update first.");
-    D(note === example ? { ...demo.records[0], question: "",note:"",log:[] } : draftPromise(note, today));
-    go("Confirm");
+    review(note);
   })}<p className="hint">Orma pre-fills common promise phrases. Check the customer, action and date before saving.</p></>;
+  else if (page === "Confirm" && draft.news) {
+    const {customer,task}=draft.news, who=items[customer], promise=who?.tasks[task];
+    body = <>{title("Review update", promise ? "Did this happen?" : "Save this as a note?")}
+      <article>{who && <small>{who.name}</small>}{promise && <h2>{promise[0]}</h2>}
+        <p>From your update: “{draft.text}”</p>
+        {promise && <p>{promise[2] ? who.name+" promised this." : "You promised this."} Marking it as done updates {who.name}’s page.</p>}
+        {!who && <label>Who is this about?<select value="" onChange={e=>D({...draft,news:{customer:Number(e.target.value),task:-1}})}><option value="" disabled>Choose a customer</option>{items.map((x,i)=><option key={i} value={i}>{x.name}</option>)}</select></label>}
+      </article>
+      <div className="actions">{promise && btn("Yes, mark as done",()=>saveNews(customer,task),<Check/>)}
+        {who && btn("Save as a note",()=>saveNews(customer),null,promise?"outline":"primary")}
+        {btn("It’s a new promise",()=>D(draftPromise(draft.text,today)),null,"plain")}</div></>;
+  }
   else if (page === "Confirm") body = <>{title("Review update", "Check the details")}{form(save, <>{["name", "job", "price"].map((k, i) => <div key={k}>{field(["Customer", "Project (optional)", "Amount in INR (optional)"][i], draft[k], (v) => D({ ...draft, [k]: v }), i === 2 ? "number" : "text", i === 0)}</div>)}{draft.tasks.map((t, i) => <motion.article key={i} initial={reduceMotion ? false : { opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.24, ease: "easeOut" }}>{field("Promise " + (i + 1), t[0], (v) => update(i, 0, v))}{field("Due date", t[1], (v) => update(i, 1, v), "date")}<div className="actions">{btn(t[2] ? "Customer: " + (draft.name || "Unspecified") : "Owner: " + owner, () => update(i, 2, !t[2]), <Users />, "outline")}{btn(t[3] ? "Shared" : "Private", () => update(i, 3, !t[3]), t[3] ? <Eye /> : <Lock />, "outline")}{draft.tasks.length > 1 && btn("Remove", () => D({ ...draft, tasks: draft.tasks.filter((_, j) => i !== j) }), <Trash2 />, "plain")}</div></motion.article>)}{btn("Add promise", () => D({ ...draft, tasks: [...draft.tasks, ["", "", false, false]] }), <Plus />, "plain")}</>, mode ? "Confirm and save" : "Sign in to save")}{btn("Edit original update", () => go("Capture"), <PenLine />, "plain")}</>;
   else if (["Home", "Customers", "Deals"].includes(page)) {
     const home = page === "Home";
