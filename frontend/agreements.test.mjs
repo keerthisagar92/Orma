@@ -1,19 +1,8 @@
 import assert from 'node:assert/strict';
-import {choices,priorities} from './agreements.mjs';
-const a=['Measure','2026-12-28',true,true];
-const b=['Call','2026-12-29',false,false,null,'Measure'];
-const c=['Send invoice','2026-12-30',false,false,null,'Call'];
-const record={name:'Meera',tasks:[a,b,c]};
-const plan=()=>priorities([record],'2026-12-27');
-assert.equal(choices(record,a).length,0);
-assert.equal(plan().filter(r=>r.label==='On hold').length,2);
-a[1]='2026-12-31';
-assert.equal(plan()[0].label,'Review');
-a[4]='Closed';
-assert.match(plan()[0].reason,/without confirmation/);
-a[4]='Kept';
-assert.equal(plan()[0].action,'Call');
-assert.equal(plan()[0].label,'Upcoming');
+import {priorityContext} from './agreements.mjs';
+assert.match(priorityContext({label:'On hold',due:'2026-12-29',today:'2026-12-27',reason:'Waiting for Measure'}).reason,/Measure/);
+assert.equal(priorityContext({label:'Upcoming',due:'2026-12-29',today:'2026-12-27',completed:'Measure',owner:true}).ready,true);
+assert.equal(priorityContext({label:'Overdue',due:'2026-12-25',today:'2026-12-27',owner:true}).lateDays,2);
 
 // Only words about the future make a promise. News updates a saved promise, and anything else is a note.
 const {readNews}=await import('./promise-draft.js');
@@ -63,4 +52,13 @@ assert.deepEqual(leaveOutRequests('Please draft a reply.'),{text:'',left:true});
 for(const text of ['I will write a reply to Meera tomorrow','Meera will call and write a message to Arun','Meera asked for a quote by Friday.']) assert.deepEqual(leaveOutRequests(text),{text,left:false});
 for(const text of ['Meera asked for a quote by Friday','I promised Meera a quote by Friday.']) assert.equal(news(text),null,text);
 for(const text of ['Meera wants a matte finish','Meera needs more time']) assert.deepEqual(news(text),{customer:0,task:-1},text);
+
+// Dates anywhere in a sentence, and days without a year.
+const {findDate}=await import('./promise-draft.js');
+const when=text=>{const {date,time,rest}=findDate(text,'2026-12-26');return [date,time,rest]};
+assert.deepEqual(when('send the plan by 5 January at 4 pm'),['2027-01-05','16:00','send the plan']);
+assert.deepEqual(when('call Meera in 3 days'),['2026-12-29',null,'call Meera']);
+assert.deepEqual(when('open on 20 January 2028'),['2028-01-20',null,'open']);
+assert.deepEqual(when('pay on 31 February'),[null,null,'pay']);
+assert.deepEqual(when('send the 3 designs'),[null,null,'send the 3 designs']);
 console.log('Agreement checks passed');

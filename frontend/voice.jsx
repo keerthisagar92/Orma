@@ -38,7 +38,7 @@ export function useVoice(enabled,notify,route,chatOpen){
   async function speak(reply){
     stopSpeech();
     if(active.current)return;
-    if(!enabled)return speakOffline(reply);
+    if(enabled!==true)return speakOffline(reply);
     const player=audio.current=new Audio();
     setSpeaking(reply);
     try{
@@ -102,6 +102,17 @@ export function useVoice(enabled,notify,route,chatOpen){
     if(!enabled)return notify("Voice input is unavailable. Type instead.");
     stopSpeech();
     const session=active.current={};
+    if(enabled==="browser"){
+      const Recognition=window.SpeechRecognition||window.webkitSpeechRecognition;
+      const recognition=session.recorder=new Recognition();
+      const mine=()=>active.current===session;
+      recognition.lang=language||"en-IN";
+      recognition.onresult=event=>{if(mine())onText(event.results[0][0].transcript)};
+      recognition.onerror=()=>{if(mine()){cancel();notify("Microphone unavailable. Check permissions or type instead.")}};
+      recognition.onend=()=>{if(mine())cancel()};
+      try{recognition.start();recognition.state="recording";setPhase("Listening")}catch{cancel();notify("Microphone unavailable. Type instead.")}
+      return;
+    }
     setPhase("Connecting");
     try{
       const stream=session.stream=await navigator.mediaDevices.getUserMedia({audio:true});
@@ -161,5 +172,5 @@ export function useVoice(enabled,notify,route,chatOpen){
       {phase==="Listening" && <><span aria-hidden="true">{[.35,.6,1,.75,.5].map((weight,i)=><i key={i} style={{height:4+level*22*weight}}/>)}</span>
       <button type="button" onClick={()=>dictate()}>Stop</button></>}
       <button type="button" onClick={cancel}>Cancel</button></div>
-      {phase==="Listening" && <small>Up to 28 seconds. Use fictional details. Sarvam may retain audio.</small>}</div>};
+      {phase==="Listening" && <small>{enabled==="browser"?"Use fictional details. Your browser may process speech online.":"Up to 28 seconds. Use fictional details. Sarvam may retain audio."}</small>}</div>};
 }

@@ -101,3 +101,19 @@ aside button { white-space: nowrap; }
 .live-work .results [role=status]:not(:empty){animation:appear .22s ease-out}
 }
 .live-work .content .plan-note { margin: 0 0 16px; padding: 12px 16px; border: 1px solid #d9e2d4; border-radius: 12px; background: #f4f7f0; color: #33463d; font-size: 14px; }
+.priority-row{display:flex;align-items:center;gap:10px;border-top:1px solid #e2e7dc}
+.priority-row .priority{border-top:0;min-width:0;flex:1}
+body .quick-done{flex:none;min-height:44px;padding:8px 12px;font-size:13px}
+.quick-dates{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:12px 0}
+.quick-dates>span:first-child{font-size:14px;font-weight:600}
+body .quick-dates button{padding:8px 12px;font-size:14px}
+.save-bar{position:sticky;bottom:16px;z-index:12;margin:16px 0;width:fit-content;max-width:100%}
+body .save-bar .primary{box-shadow:0 6px 22px #173e3345}
+.results form{margin:0}
+.toast-wrap{display:flex;justify-content:center;align-items:stretch;gap:8px}
+.toast.undo{flex:none;width:auto;font-weight:700;text-decoration:underline}
+@media(max-width:600px){.save-bar{bottom:calc(86px + env(safe-area-inset-bottom))}}
+.demo-offer{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 18px;background:#e9f1e2}
+.demo-offer p,.demo-offer .actions{margin:0}
+.shared-back{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;padding:12px 5%;background:#233d36;color:#f3f8ee;font-size:14px}
+.live-work:has(.save-bar)~.toast-wrap{inset:12px 10px auto}

@@ -38,84 +38,64 @@ await fits();
 await page.reload();await click('Try the demo');await click('Explore Orma');
 // Ask Orma follows what is open, and keeps suggesting after each answer.
 const chat=page.locator('.orma-chat'),suggest=name=>chat.getByRole('button',{name,exact:true}),last=()=>chat.locator('.exchange').last().innerText();
+const nav=name=>page.locator('nav').getByText(name).click(),see=text=>page.getByText(text).first().waitFor();
 await click('Ask Orma');assert.equal(await page.locator('.chat-about').count(),0);
-await suggest('What should I do next and why?').click();assert.match(await last(),/Start here/);
-assert.equal(await suggest('What should I do next and why?').count(),0);assert.ok(await chat.locator('.welcome-chat button').count()>0);
-await click('Minimize chat');await page.locator('nav').getByText('Customers').click();await page.locator('.row').filter({hasText:'Meera Nair'}).first().click();
+await suggest('What should I do next and why?').click();await chat.locator('.exchange').first().waitFor();await page.waitForFunction(()=>/Start here/.test(document.querySelector('.exchange').innerText));
+await click('Minimize chat');await nav('Customers');await page.locator('.row').filter({hasText:'Meera Nair'}).first().click();
 await click('Ask Orma');assert.match(await page.locator('.chat-about').innerText(),/Meera Nair/);
-await suggest('What is still open?').click();assert.match(await last(),/Meera Nair/);assert.doesNotMatch(await last(),/Arun|Leela|Dev/);
-await page.getByLabel('Your question').fill('What about Arun?');await click('Send question');assert.match(await last(),/This chat is about Meera Nair/);
-await fits();
-for(const name of await chat.locator('.welcome-chat button').allInnerTexts()){await suggest(name).click();assert.doesNotMatch(await last(),/Ask me about|couldn’t match/,name)}
-await suggest('Ask about everything').click();assert.equal(await page.locator('.chat-about').count(),0);
-await page.getByLabel('Your question').fill('What about Arun?');await click('Send question');assert.match(await last(),/Arun Das/);
-await click('Minimize chat');
-const card=page.locator('main article').filter({has:page.getByRole('button',{name:'Ask about this'})}).first(),task=await card.locator('h2').first().innerText();
-await card.getByRole('button',{name:'Ask about this'}).click();assert.match(await page.locator('.chat-about').innerText(),new RegExp(task));
-await suggest('When is this due?').click();assert.match(await last(),/This is due on/);
-await suggest('Does anything else depend on this?').click();assert.match(await last(),/^Does anything else depend on this\?\s+(Yes|No)\./);
-await click('Minimize chat');
-async function tell(text){await page.locator('nav').getByText('Home').click();await page.getByLabel('Update or question').fill(text);await click('Review update')}
-await tell('Meera asked for a quote by Friday, please draft a reply.');await page.getByText('Meera Nair asked for this.').waitFor();
-assert.deepEqual([await page.getByLabel('Promise 1').inputValue(),await page.getByLabel('Due date').inputValue()],['Send a quote','2026-12-25']);await fits();
-await tell('Meera sent the first design');
-await page.getByRole('heading',{name:'Send first design'}).waitFor();
-assert.equal(await page.getByText('Promise 1').count(),0);await fits();
-await click('Yes, mark as done');
-await page.locator('.latest summary').click();
-assert.match(await page.locator('.latest').innerText(),/Send first design · Kept/);
-assert.equal(await page.getByRole('heading',{name:'Send first design'}).count(),0);
-await tell('Meera prefers light oak');await click('Save as a note');
-await page.locator('.latest summary').click();
-assert.match(await page.locator('.latest').innerText(),/Meera prefers light oak/);
-await tell('Rohan visited the showroom');await page.getByLabel('Who is this about?').selectOption({label:'Arun Das'});await click('Save as a note');
-await page.getByRole('heading',{name:'Arun Das'}).waitFor();
-await tell('Meera sent the first design again');await click('It’s a new promise');await page.getByText('Promise 1').waitFor();
-// A new business: the box comes first, and nothing else shows until something is saved.
-await page.reload();await click('Create account');await page.getByRole('button',{name:/Continue with Google/}).click();await click('Set up my business');
+await suggest('What is still open?').click();await page.waitForFunction(()=>/Still open/.test([...document.querySelectorAll('.exchange')].at(-1).innerText));assert.doesNotMatch(await last(),/Arun|Leela|Dev/);
+await suggest('Ask about everything').click();assert.equal(await page.locator('.chat-about').count(),0);await click('Minimize chat');
+async function tell(text){await nav('Home');await page.getByLabel('Update or question').fill(text);await click('Review update')}
+const bar=page.locator('.save-bar'),saved=()=>bar.waitFor({state:'detached'});
+// The first tap on Done can be put back.
+await nav('Home');const rows=await page.locator('.priority').count();
+await page.locator('.quick-done').first().click();await see(/^Done: /);assert.ok(await page.locator('.priority').count()<=rows);
+await page.locator('.toast.undo').click();await see('Undone. It is open again.');
+// Two promises and one finished task are saved with one tap.
+await tell('Meera will pay the advance in 3 days and I will send the invoice tomorrow. Arun will send the logo tomorrow. Meera sent the first design.');
+await see('Check the details');assert.equal((await bar.innerText()).trim(),'Save all (4)');await fits();
+await page.locator('.review input[type=checkbox]').first().uncheck();await page.waitForFunction(()=>/\(3\)/.test(document.querySelector('.save-bar').innerText));
+await page.locator('.review input[type=checkbox]').first().check();await click('Save all (4)');await saved();await fits();
+// A missing answer in one part stops everything, so nothing is half saved.
+await tell('Meera will send the tile sample tomorrow. Arun will send the drawings tomorrow.');await page.locator('.review [name="p0.text"]').last().fill('');
+await click('Save all (2)');await page.waitForTimeout(300);assert.equal(await page.locator('.review .promise').count(),0);
+await page.locator('.review [name="p0.text"]').last().fill('Send the drawings');await click('Save all (2)');await saved();
+await tell('Meera asked for a quote by Friday, please draft a reply.');await see('They asked: Send a quote');await see(/can’t draft a reply/);
+await page.getByLabel('Yes, I will').check();assert.equal(await page.getByLabel('What',{exact:true}).inputValue(),'Send a quote');assert.ok(await page.getByLabel('Due date',{exact:true}).inputValue());await click('Save');await saved();
+await tell('Rohan visited the showroom');await see(/fixed rules/);
+// A due date can be tried early. The follow-up waits for the owner, and one tap moves the date.
+await nav('Customers');await page.locator('.row').filter({hasText:'Meera Nair'}).first().click();
+const wait=page.locator('.promise').filter({has:page.getByRole('heading',{name:'Send measurements'})});
+await wait.getByRole('button',{name:/^See what happens/}).click();await wait.getByLabel('Draft message (not sent)').waitFor();await wait.getByRole('button',{name:'I sent it'}).click();await wait.getByText(/You sent this/).waitFor();
+await wait.getByRole('button',{name:'In 2 days'}).click();await see(/^Moved to/);await fits();
+// The customer's side, and their answer coming back.
+await page.getByText(/^Share a page with/).click();await click('Create the link');await click('Preview shared page');await page.getByRole('heading',{name:'Hi, Meera'}).waitFor();await fits();
+await click('Yes, go ahead');await see(/Waiting for Anu/);await page.getByRole('button',{name:/^Back to/}).click();await click('Record their yes');await see('Saved. This deal is in progress.');
+// A reply saved once is offered again for a similar question.
+const ask=page.locator('article').filter({hasText:'Does the quote include installation?'});await ask.getByLabel('Your reply').fill('Yes, installation is included.');await ask.getByRole('button',{name:'I have answered this'}).click();await see(/Orma will use this reply/);
+await click('New update');await page.getByText('Who, where from, and language').click();await page.getByLabel('Who is it about?').selectOption({label:'Arun Das, Willow House'});await page.getByLabel('Customer update').fill('Is installation included in the quote?');await click('Read this update');await click('Save');await saved();
+await click('Open the customer page');await see(/^Based on your reply to Meera Nair/);assert.equal(await page.getByLabel('Draft reply (not sent)').inputValue(),'Yes, installation is included.');
+await nav('Customers');await click('Add customer');await page.getByLabel('Name',{exact:true}).fill('Zoya');await page.getByLabel('Company (optional)').fill('Lotus Cafe');await page.getByLabel(/What are they buying/).fill('Signboard');await click('Save');
+await page.getByRole('heading',{name:'Signboard'}).waitFor();await page.getByText(/^Share a page with/).click();await see('Nothing to agree to yet.');await click('Create the link');await click('Preview shared page');
+await see('There is nothing to agree to yet.');assert.equal(await page.getByRole('button',{name:/Yes, go ahead|No, thank you/}).count(),0);await page.getByRole('button',{name:/^Back to/}).click();
+await nav('Customers');await click('Companies');assert.match(await page.locator('main').innerText(),/Lotus Cafe\s+1 contact /);
+for(const name of ['Deals','Settings','Home']){await nav(name);await page.getByRole('heading',{level:1}).waitFor();await fits()}
+// After something is saved, Home offers an account. Leaving the demo clears it.
+await see('Use this with your own customers.');await page.locator('.demo-offer').getByRole('button',{name:'Create account'}).click();await page.getByRole('button',{name:/Continue with Google/}).waitFor();
+// The visitor's own business starts empty.
+await page.getByRole('button',{name:/Continue with Google/}).click();await click('Set up my business');
 await page.locator('[name=owner]').fill('Anu');await page.locator('[name=business]').fill('Cedar Studio');await page.locator('select').selectOption('Interior design');await click('Save and continue');
-await page.getByRole('heading',{name:'What did you last agree with a customer?'}).waitFor();
-const inView=async()=>assert.ok(await page.locator('.composer').evaluate(el=>el.getBoundingClientRect().bottom<innerHeight-60),'The box is off the first screen');
-await inView();await fits();
-assert.equal(await page.locator('.brief,.week').count(),0);
-const people=async()=>{await page.locator('nav').getByText('Customers').click()};
-const companies=async()=>{await people();await click('Companies');return page.locator('main').innerText()};
-await tell('Add a new customer Rohan');
-assert.equal(await page.getByLabel('Name',{exact:true}).inputValue(),'Rohan');
-await page.getByLabel('Company (optional)').fill('Lotus Cafe');await fits();await click('Save');
-await page.getByRole('heading',{name:'Rohan'}).waitFor();
-assert.match(await companies(),/Lotus Cafe\s+1 contact /);
-await tell('lets start a deal with rohan');await page.getByText('For Rohan, Lotus Cafe').waitFor();
-await page.getByLabel('What are they buying?').fill('Signboard');await page.getByLabel('Price in rupees (optional)').fill('45000');await click('Save');
-await page.getByText('₹45,000 · 0 open promises').waitFor();
-await click('New deal');await page.getByLabel('What are they buying?').fill('signboard');await click('Save');
-await page.getByText('Rohan already has a deal called “signboard”.').waitFor();
-await page.getByLabel('What are they buying?').fill('Menu cards');await click('Save');await page.getByText('Menu cards').first().waitFor();
-assert.match(await companies(),/Lotus Cafe\s+1 contact /);
-await people();await click('Add customer');await page.getByLabel('Name',{exact:true}).fill('Rohan');await click('Save');
-await page.getByText('Is this someone you’ve already saved?').waitFor();await fits();await click('No, add someone new');
-await page.getByText('Price pending · 0 open promises').waitFor();
-// Nothing to say yes to, so the shared page takes only messages.
-await page.getByText('Nothing to agree to yet.').waitFor();await click('Preview shared page');await page.getByText('There is nothing to agree to yet.').waitFor();
-assert.equal(await page.getByRole('button',{name:/accept|decline/}).count(),0);await page.getByRole('button',{name:'Send reply'}).waitFor();await click('Back');
-await tell('Add a new customer Priya');await click('Read what I typed as an update instead');await page.getByText('Promise 1').waitFor();
-// The company is kept from the update, and when the owner leaves the page without pressing Save.
-await tell('Divya from Hill View will send the logo tomorrow');
-assert.equal(await page.getByLabel('Company (optional)').inputValue(),'Hill View');await click('Confirm and save');
-await click('Facts');await page.locator('[name=company]').fill('Hilltop');
-assert.match(await companies(),/Hilltop\s+1 contact /);
-await page.locator('nav').getByText('Home').click();await page.locator('.counts').waitFor();await inView();
-assert.ok(await page.evaluate(()=>document.querySelector('.composer').getBoundingClientRect().top<document.querySelector('.brief').getBoundingClientRect().top));
-await click('Ask Orma');await page.getByLabel('Your question').fill('add a customer called Nila');await click('Send question');
-await page.getByRole('heading',{name:'Add a customer'}).waitFor();
+await page.getByRole('heading',{name:'What did you last agree with a customer?'}).waitFor();assert.equal(await page.locator('.brief,.week').count(),0);
+assert.ok(await page.locator('.composer').evaluate(el=>el.getBoundingClientRect().bottom<innerHeight-60),'The box is off the first screen');await fits();
 await page.reload();await click('Create account');await click('Privacy Policy');await click('Terms');
 await page.getByRole('button',{name:/Continue with Google/}).click();
 await page.reload();await click('Sign in');await page.getByText('Last used').waitFor();await fits();
 console.log('Demo passed');
-let signed=false;
+let signed=false;const counted=[];
 await page.route('**/*',async route=>{
 const path=new URL(route.request().url()).pathname;
 if(path==='/api/me') return route.fulfill({status:signed?200:401,json:signed?{email:'test@example.com',contact:'contact@example.com',agreed:false}:{}});
+if(path==='/api/demo-action'){counted.push(route.request().postDataJSON());return route.fulfill({json:{ok:true}})}
 const name=path==='/'?'/index.html':path;
 if(!['/index.html','/style.css','/app.js','/inter.woff2'].includes(name))return route.abort();
 return route.fulfill({path:'../public'+name});
@@ -123,6 +103,9 @@ return route.fulfill({path:'../public'+name});
 async function open(){await page.goto('http://localhost:9898/?invite=sample')}
 await open();await click('Try the demo');await click('Explore Orma');
 await page.locator('.brief').waitFor();await fits();
+// Each action is counted once in a visit, without any words.
+await page.locator('.quick-done').first().click();await page.getByText(/^Done: /).waitFor();await page.locator('.quick-done').first().click();await page.waitForTimeout(300);
+assert.deepEqual(counted.map(item=>item.action),['started demo','updated promise']);assert.equal(new Set(counted.map(item=>item.session)).size,1);assert.deepEqual(Object.keys(counted[1]),['session','action']);
 await open();await click('Sign in');
 assert.match(await page.getByRole('link',{name:/Sign in with Google/}).getAttribute('href'),/invite=sample/);
 assert.equal(await page.getByRole('checkbox').count(),0);

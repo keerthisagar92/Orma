@@ -1,3 +1,4 @@
+import { priorityContext } from './agreements.mjs';
 // Helpers for the live site: dates in India time, calls to the server, and what needs the owner first.
 const dayFormat = new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata', weekday: 'long', day: 'numeric', month: 'long' });
 const shortFormat = new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short' });
@@ -11,7 +12,12 @@ export const nameOf = customer => [customer?.name, customer?.company].filter(Boo
 export const dealTitle = deal => deal.title ?? 'Untitled deal';
 export const isOpen = promise => ['open', 'due'].includes(promise.status);
 
+// In the demo, startDemo answers instead of the server.
+let demoServer = null;
+export const answerWith = server => { demoServer = server; };
+
 export async function call(path, body) {
+  if (demoServer) return demoServer(path, body);
   let response;
   try {
     response = await fetch(path, body === undefined ? {} : body instanceof Blob ? { method: 'POST', body } : {
@@ -96,9 +102,9 @@ export function livePriorities({ customers, deals, promises, nextSteps, messages
     const due = promise.due_at ? isoDay(promise.due_at) : '';
     let [rank, label] = !due ? [3, 'No date'] : due < today ? [0, 'Overdue'] : due === today ? [2, 'Today'] : [3, 'Upcoming'];
     if (promise.owed_by === 'customer') [rank, label] = due && due <= today ? [2, 'Follow up'] : [4, 'Waiting'];
-    let reason = step?.reason ?? `${promise.owed_by === 'customer' ? 'Your customer agreed to this' : 'You agreed to this'}${promise.deal_title ? ` for ${promise.deal_title}` : ''}.`;
+    let reason = step?.reason;
+    if (!reason && promise.owed_by === 'unclear') reason = 'Confirm who is responsible for this promise.';
     const waiting = promises.find(other => isOpen(other) && other.after_id === promise.id);
-    if (waiting && promise.owed_by === 'owner') reason = `${waiting.owed_by === 'customer' ? 'Your customer' : 'Your next step'} is waiting for this: “${waiting.promise_text}”.`;
     if (step?.sent_at) [rank, label, reason] = [4, 'Waiting', `You sent a follow-up.${step.check_at ? ` Orma checks again on ${shortDay(step.check_at)}.` : ''}`];
     else if (step?.action === 'wait') [rank, label] = [4, 'Waiting'];
     if (promise.after_id && promise.after_status !== 'kept') {
@@ -107,7 +113,12 @@ export function livePriorities({ customers, deals, promises, nextSteps, messages
       else if (due && promise.after_due && isoDay(promise.after_due) > due) [rank, label, reason] = [1, 'Review', `“${before}” is due later than this promise.`];
       else [rank, label, reason] = [5, 'On hold', `Waiting for ${promise.after_owed_by === 'customer' ? 'your customer' : 'you'} to do “${before}”.`];
     }
-    rows.push({ rank, label, action: promise.promise_text, reason, due, id: promise.customer_id, customerId: promise.customer_id, dealId: promise.deal_id, promiseId: promise.id, name: promise.customer_name });
+    const context = priorityContext({
+      label, due, today, reason, owner: promise.owed_by === 'owner', moves: promise.date_changes,
+      completed: promise.after_id && promise.after_status === 'kept' && promise.after_text,
+      unlocks: waiting?.promise_text
+    });
+    rows.push({ rank, label, action: promise.promise_text, ...context, due, id: promise.customer_id, customerId: promise.customer_id, dealId: promise.deal_id, promiseId: promise.id, name: promise.customer_name });
   }
   for (const deal of deals) {
     if (deal.status === 'needs_you' && deal.why.startsWith('No news')) {

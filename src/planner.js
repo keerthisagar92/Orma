@@ -1133,6 +1133,25 @@ export async function createPlanner(databaseUrl, openai, { perPerson, perDay, sp
         return { dueAt: newDueAt, isSample: promise.is_sample };
       });
     },
+    // Puts back a promise marked as done or not needed by mistake: only the latest change, for ten minutes, while the deal is open.
+    async undoResult(userId, promiseId) {
+      return asUser(userId, async client => {
+        const found = (await client.query(
+          `SELECT p.due_at, e.id AS event_id FROM orma_promises p JOIN orma_deals d ON d.id = p.deal_id
+             JOIN LATERAL (SELECT id, kind, created_at FROM orma_events WHERE promise_id = p.id ORDER BY created_at DESC LIMIT 1) e
+               ON e.kind = p.status AND e.created_at > now() - interval '10 minutes'
+           WHERE p.id = $1 AND p.status IN ('kept', 'closed') AND coalesce(d.outcome, 'open') NOT IN ('won', 'lost') FOR UPDATE OF p`, [promiseId])).rows[0];
+        if (!found) return false;
+        await client.query('DELETE FROM orma_events WHERE id = $1', [found.event_id]);
+        const { status } = (await client.query(
+          `UPDATE orma_promises p SET status = CASE WHEN EXISTS (SELECT 1 FROM orma_next_steps s WHERE s.promise_id = p.id AND s.due_at = p.due_at)
+             THEN 'due' ELSE 'open' END WHERE id = $1 RETURNING status`, [promiseId])).rows[0];
+        // Its reminder may have come and gone while it was marked as done.
+        if (status === 'open' && found.due_at && found.due_at <= new Date()) await schedule(client, { userId, promiseId }, new Date());
+        await replan(client, userId, 'after_id = $1', [promiseId]);
+        return true;
+      });
+    },
     // What the Reader needs to recognise customers, their deals and news about saved promises.
     async listKnown(userId, customerId) {
       return asUser(userId, async client => {
@@ -1166,6 +1185,8 @@ export async function createPlanner(databaseUrl, openai, { perPerson, perDay, sp
            FROM orma_deals d ORDER BY d.created_at DESC LIMIT 300`,
           `SELECT p.id, p.deal_id, d.customer_id, concat_ws(', ', c.name, c.company) AS customer_name, d.title AS deal_title,
              p.promise_text, p.owed_by, p.due_at, p.due_time, p.price_text, p.certainty, p.source, p.status, p.is_sample, p.is_shared, p.after_id,
+             (SELECT count(*)::int FROM orma_events e WHERE e.promise_id = p.id AND e.kind = 'moved'
+               AND (e.old_due_at AT TIME ZONE 'Asia/Kolkata')::date <> (e.new_due_at AT TIME ZONE 'Asia/Kolkata')::date) AS date_changes,
              w.promise_text AS after_text, w.status AS after_status, w.due_at AS after_due, w.owed_by AS after_owed_by
            FROM orma_promises p LEFT JOIN orma_promises w ON w.id = p.after_id JOIN orma_deals d ON d.id = p.deal_id JOIN orma_customers c ON c.id = d.customer_id
            ORDER BY p.status IN ('open', 'due') DESC, p.due_at NULLS LAST, p.created_at DESC LIMIT 500`,

@@ -42,7 +42,39 @@ function resolveDate(phrase, referenceDate) {
   return localDate(day);
 }
 
-const capitalized = value => value.replace(/(^|\s)(\p{L})/gu, (_, space, letter) => space + letter.toUpperCase());
+const monthNames = ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"];
+const months = `(?:${monthNames.map(name => `${name}|${name.slice(0, 3)}`).join("|")})`;
+const dayWords = `\\d{4}-\\d{2}-\\d{2}|day after tomorrow|today|tonight|tomorrow|next week|in \\d{1,2} days?|(?:next\\s+)?(?:${weekdayNames.join("|")})|\\d{1,2}(?:st|nd|rd|th)?\\s+${months}(?:\\s+\\d{4})?|${months}\\s+\\d{1,2}(?:st|nd|rd|th)?(?:,?\\s+\\d{4})?`;
+const clockWords = "(?:at|by|after|before)\\s+(\\d{1,2})(?::(\\d{2}))?\\s*(am|pm)";
+const dateInside = new RegExp(`(?:^|\\s+)(?:(?:on|by|before|until|this)\\s+)?(?:the\\s+)?(${dayWords})(?=$|[\\s,.;!?])`, "i");
+
+// Finds a date and time anywhere in a sentence. Returns the sentence without them, and nulls when there are none.
+export function findDate(text, referenceDate) {
+  const [found, words] = text.match(dateInside) ?? [];
+  let rest = found ? text.replace(found, "") : text;
+  const time = rest.match(new RegExp(`(?:^|\\s+)${clockWords}\\b`, "i"));
+  if (time) rest = rest.replace(time[0], "");
+  const hour = time && Number(time[1]) % 12 + (time[3].toLowerCase() === "pm" ? 12 : 0);
+  return { words: words ?? null, date: words ? dayOf(words.toLowerCase(), referenceDate) || null : null, rest: rest.replace(/^[\s,]+|[\s,]+$/g, ""),
+    time: time ? `${String(hour).padStart(2, "0")}:${time[2] ?? "00"}` : null };
+}
+function dayOf(words, referenceDate) {
+  const day = new Date(referenceDate + "T12:00");
+  const ahead = { tonight: 0, "day after tomorrow": 2, "next week": 7 }[words] ?? words.match(/^in (\d+)/)?.[1];
+  if (ahead !== undefined) {
+    day.setDate(day.getDate() + Number(ahead));
+    return localDate(day);
+  }
+  const month = monthNames.findIndex(name => new RegExp(`\\b(?:${name}|${name.slice(0, 3)})\\b`).test(words));
+  if (month < 0) return resolveDate(words, referenceDate);
+  const [date, year] = [words.match(/\b\d{1,2}(?=st|nd|rd|th|\b)/), words.match(/\b\d{4}\b/)];
+  const pad = value => String(value).padStart(2, "0"), iso = number => `${number}-${pad(month + 1)}-${pad(date[0])}`;
+  // Without a year, a day that has passed means next year.
+  const chosen = year ? iso(year[0]) : iso(day.getFullYear()) < referenceDate ? iso(day.getFullYear() + 1) : iso(day.getFullYear());
+  return resolveDate(chosen, referenceDate);
+}
+
+export const capitalized = value => value.replace(/(^|\s)(\p{L})/gu, (_, space, letter) => space + letter.toUpperCase());
 
 const irregular = { send: "sent", pay: "paid", give: "gave", get: "got", make: "made", do: "did", choose: "chose", bring: "brought", meet: "met" };
 const pastOf = verb => irregular[verb] ?? (verb.endsWith("e") ? verb + "d" : /[^aeiou]y$/.test(verb) ? verb.slice(0, -1) + "ied" : verb + "ed");

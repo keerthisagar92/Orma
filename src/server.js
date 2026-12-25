@@ -108,6 +108,9 @@ function track(userId, event, properties = {}) {
   }).catch(error => console.error('Analytics failed', error.name));
 }
 
+const demoActions = new Set(['started demo', 'read update', 'saved update', 'added customer', 'updated promise', 'asked question', 'shared page', 'answered question', 'chose create account']);
+const demoCount = { day: '', total: 0 };
+
 const aiTasks = {
   '/api/read-update': 'read update', '/api/transcribe': 'hear voice note', '/api/details/draft': 'draft reply',
   '/api/ask': 'answer question', '/api/speech': 'speak reply',
@@ -756,11 +759,15 @@ const server = createServer(async (request, response) => {
     if (request.method === 'POST' && request.headers.origin !== baseUrl) {
       throw new HttpError(403, 'Open Orma from its own address and try again.');
     }
-    if (request.method === 'POST' && request.url === '/api/demo-start') {
-      if (!triedDemo && env('POSTHOG_KEY')) {
-        response.setHeader('Set-Cookie', 'orma_demo=1; Path=/; Max-Age=86400; HttpOnly; SameSite=Lax' + (baseUrl.startsWith('https:') ? '; Secure' : ''));
-        track('demo-' + randomUUID(), 'started demo', { $process_person_profile: false });
-      }
+    // Counts what people try in the demo, without an account and without any of their text.
+    if (request.method === 'POST' && request.url === '/api/demo-action') {
+      const { session, action } = await readJsonBody(request, 200) ?? {};
+      if (!isId(session) || !demoActions.has(action)) throw new HttpError(400, 'Unknown demo action.');
+      if (!triedDemo) response.setHeader('Set-Cookie', 'orma_demo=1; Path=/; Max-Age=86400; HttpOnly; SameSite=Lax' + (baseUrl.startsWith('https:') ? '; Secure' : ''));
+      const today = new Date().toISOString().slice(0, 10);
+      if (demoCount.day !== today) Object.assign(demoCount, { day: today, total: 0 });
+      // Anyone can call this, so a flood cannot use up the PostHog allowance.
+      if (++demoCount.total <= 5000) track('demo-' + session, action === 'started demo' ? action : 'used demo', { ...(action !== 'started demo' && { action }), $process_person_profile: false });
       return reply(response, 200, { ok: true });
     }
     // The stop link in the morning email works without signing in. Opening it changes nothing, because mail apps open links by themselves.
@@ -1208,6 +1215,14 @@ const server = createServer(async (request, response) => {
       if (!saved) throw new HttpError(409, 'This promise is already finished or no longer exists.');
       track(user.id, 'resolved promise', { result: body.result, sample: saved.isSample });
       return reply(response, 200, saved);
+    }
+    if (request.method === 'POST' && request.url === '/api/promises/undo') {
+      const user = await signedIn(request);
+      const promiseId = (await readJsonBody(request, 1_000))?.promiseId;
+      if (!isId(promiseId)) throw new HttpError(400, 'Choose a promise first.');
+      if (!await planner.undoResult(user.id, promiseId)) throw new HttpError(409, 'This can no longer be undone.');
+      track(user.id, 'undid promise result');
+      return reply(response, 200, { ok: true });
     }
     if (request.method === 'POST' && request.url === '/api/next-steps/sent') {
       const user = await signedIn(request);

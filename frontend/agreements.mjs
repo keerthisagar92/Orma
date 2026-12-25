@@ -1,39 +1,24 @@
-﻿// Existing demo tuple: action, date, customer, shared, outcome, prerequisite.
-export const blocker = (record, task) => task[5] && record.tasks.find(t=>t[0]===task[5] && t[4]!=="Kept");
-
-export function choices(record, task) {
-  return record.tasks.filter(other=>{
-    if(other[4]) return false;
-    const visited=new Set([task]);
-    while(other){
-      if(visited.has(other)) return false;
-      visited.add(other);
-      other=blocker(record,other);
-    }
-    return true;
-  });
-}
-
-export function priorities(records,today){
-  const result=[];
-  records.forEach((record,id)=>{
-    const add=(rank,label,action,reason,due="",task)=>result.push({rank,label,action,reason,due,task,id,name:record.name,job:record.job});
-    if(record.question) add(1,"Reply needed","Review customer message",record.question);
-    for(const task of record.tasks){
-      const [action,due,customer,,outcome]=task;
-      if(outcome) continue;
-      const before=blocker(record,task);
-      const unlocks=record.tasks.filter(t=>!t[4] && t[5]===action).map(t=>t[0]);
-      const why=unlocks.length?"Needed before “"+unlocks.join("”, “")+"”.":"";
-      if(before){
-        if(before[4] || before[1]>due) add(1,"Review","Review timing · "+action,before[4]?"“"+before[0]+"” was closed without confirmation. Check if it’s still needed.":"“"+before[0]+"” is due later than this promise.",due,action);
-        else add(5,"On hold",action,"Waiting for "+(before[2]?record.name:"you")+" to complete “"+before[0]+"”.",due,action);
-      } else if(customer){
-        add(due<today?2:4,due<today?"Check status":"Waiting",action,(due<today?"Check whether this arrived before following up. ":"Customer commitment. ")+why,due,action);
-      } else {
-        add(due<today?0:due===today?2:3,due<today?"Overdue":due===today?"Today":"Upcoming",action,why||"You agreed to this in "+(record.job||"the customer record")+".",due,action);
-      }
-    }
-  });
-  return result.sort((a,b)=>a.rank-b.rank||a.due.localeCompare(b.due));
+﻿// A cleared dependency does not change the deadline or sort order.
+export function priorityContext({label,due,today,completed,unlocks,reason,owner,moves}){
+  const lateDays = due && due < today && ["Overdue","Follow up","Check status"].includes(label)
+    ? (Date.parse(today)-Date.parse(due))/86400000 : 0;
+  const ready = Boolean(owner && completed && ["Overdue","Today","Upcoming","No date"].includes(label));
+  if (ready) reason = '"'+completed+'" is done, so you can start this now.';
+  else if (unlocks && !["On hold","Review","Waiting"].includes(label))
+    reason = '"'+unlocks+'" can only start once this is done.';
+  else if (moves >= 2 && ["Follow up","Check status"].includes(label))
+    reason = "The date has moved "+moves+" times, so check whether the latest date still works.";
+  if (!reason) {
+    const explanations = {
+      Overdue: "The agreed date has passed and this is still open.",
+      Today: "You promised to finish this today.",
+      Upcoming: "You have time before the agreed deadline.",
+      "No date": "No deadline was recorded for this promise.",
+      "Follow up": "Check whether the customer has delivered before following up.",
+      "Check status": "Check whether the customer has delivered before following up.",
+      Waiting: unlocks ? 'You need this before "'+unlocks+'".' : "The next step is with your customer."
+    };
+    reason = explanations[label];
+  }
+  return {ready,lateDays,reason};
 }

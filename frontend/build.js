@@ -18,11 +18,11 @@ const head = '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="v
 
 async function run() {
   const demo = await bundle("./demo.jsx", local);
-  fs.writeFileSync("index.html", head + "<style>" + fontFace("data:font/woff2;base64," + fs.readFileSync(font).toString("base64")) + css("style.css") + '</style><div id="root"></div><script>' + demo.replaceAll("<\/script", "<\\/script") + "<\/script></html>");
+  fs.writeFileSync("index.html", head + "<style>" + fontFace("data:font/woff2;base64," + fs.readFileSync(font).toString("base64")) + css("style.css") + css("live.css") + '</style><div id="root"></div><script>' + demo.replaceAll("<\/script", "<\\/script") + "<\/script></html>");
 
   // The live site blocks inline code, so its script, styles and font are separate files.
   const site = path.join("..", "public");
-  fs.writeFileSync(path.join(site, "app.js"), await bundle("./site.jsx", []));
+  fs.writeFileSync(path.join(site, "app.js"), await bundle("./main.jsx", []));
   fs.writeFileSync(path.join(site, "style.css"), fontFace("/inter.woff2") + "\n" + css("style.css") + "\n" + css("live.css") + "\n");
   fs.copyFileSync(font, path.join(site, "inter.woff2"));
   fs.writeFileSync(path.join(site, "index.html"), head + '<link rel="stylesheet" href="/style.css"><script src="/app.js" defer></script><div id="root"><p>Loading…</p></div></html>\n');

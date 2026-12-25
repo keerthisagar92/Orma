@@ -3,7 +3,6 @@ import {useVoice} from "./voice.jsx";
 import {AddForm, Directory} from "./companies.jsx";
 import {readAddRequest} from "./promise-draft.js";
 import React, { useContext, useEffect, useRef, useState } from "react";
-import { createRoot } from "react-dom/client";
 import { motion, MotionConfig } from "motion/react";
 import { ArrowLeft, ArrowRight, BookOpen, Brain, Check, ChevronRight, Eye, House, Lock, MessageCircle, Mic, Plus, Send, UserRound, Users } from "lucide-react";
 import { App, Brief, Composer, Elephant, firstExample, Feedback, Guide, OrmaChat, Site, TestDate, Week } from "./app.jsx";
@@ -57,7 +56,7 @@ function Act({ children, run, ask, cl = "outline", icon }) {
     {error && <span className="error" role="alert">{error}</span>}</span>;
 }
 
-// A small form whose fields are read when it is sent.
+// A small form whose fields are read when it is sent. Without a label it has no button, because Save all sends it.
 function Fill({ label, save, children, cl = "outline" }) {
   const { changed } = useContext(Live);
   const [busy, setBusy] = useState(false);
@@ -74,7 +73,7 @@ function Fill({ label, save, children, cl = "outline" }) {
     }
     setBusy(false);
   }
-  return <form onSubmit={submit}>{children}<button className={cl} disabled={busy}>{busy?"Saving…":label}</button>{error && <p className="error" role="alert">{error}</p>}</form>;
+  return <form onSubmit={submit}>{children}{label && <button className={cl} disabled={busy}>{busy?"Saving…":label}</button>}{error && <p className="error" role="alert">{error}</p>}</form>;
 }
 
 /* Signing in */
@@ -89,7 +88,7 @@ function NoticeList({ contact }) {
     <li><strong>If you listen to a reply:</strong> Sarvam AI gets the text of that reply, which can include a customer’s name, and turns it into speech. Spoken replies are off until you turn them on or tap Read aloud.</li>
     <li><strong>What Orma hides first:</strong> phone numbers, emails and other long numbers in your text. It does not hide names. Please change customer names before you add a message. Orma reads the text as soon as you paste or record.</li>
     <li><strong>Never paste:</strong> health, religion, bank, ID or children’s details.</li>
-    <li><strong>Where it is kept:</strong> our database is on Supabase and the app runs on Railway. We count actions, such as “promise saved”, with PostHog, without any of your text. We count demo starts separately and use a one-day cookie to see whether a signup follows a demo.</li>
+    <li><strong>Where it is kept:</strong> our database is on Supabase and the app runs on Railway. We count actions, such as “promise saved”, with PostHog, without any of your text. In the demo we count actions the same way, under a random number for that visit, and use a one-day cookie to see whether a signup follows a demo.</li>
     <li><strong>How long:</strong> until you delete it, or 31 January 2027 at the latest.</li>
     {contact && <li><strong>Questions or requests:</strong> <a href={"mailto:" + contact}>{contact}</a></li>}
   </ul>;
@@ -194,11 +193,24 @@ function LinkPromise({ promise }) {
     {error && <p className="error" role="alert">{error}</p>}</div>;
 }
 
+const markDone = async (promiseId, text) => {
+  await call("/api/promises/result", { promiseId, result: "kept" });
+  return { text: `Done: “${text}”.`, undo: async () => { await call("/api/promises/undo", { promiseId }); return "Undone. It is open again."; } };
+};
+
 function PromiseCard({ promise }) {
   const { saved, askAbout } = useContext(Live);
   const open = isOpen(promise);
   const step = open && saved.nextSteps.find(item => item.promise_id === promise.id);
   const result = body => call("/api/promises/result", { promiseId: promise.id, ...body });
+  // One tap for the usual new dates. They are on the card itself once the promise is due.
+  const isDue = promise.status === "due" || promise.due_at && isoDay(promise.due_at) <= isoDay(Date.now());
+  const quickDates = <div className="quick-dates" role="group" aria-label="Move to a new date"><span>Move to</span>{[["Tomorrow", 1], ["In 2 days", 2], ["Next week", 7]].map(([label, days]) =>
+    <Act key={label} run={async () => {
+      const dueDate = isoDay(Date.now() + days * 86_400_000);
+      await result({ result: "moved", dueDate, dueTime: promise.due_time?.slice(0, 5) ?? null });
+      return `Moved to ${day(`${dueDate}T12:00:00+05:30`)}.`;
+    }}>{label}</Act>)}</div>;
   const state = { open: "", due: "Due · ", kept: "Done · ", closed: "Closed · " }[promise.status];
   return <article className="promise">
     <small>{state}{owedNames[promise.owed_by]}{promise.certainty === "tentative" && " (maybe)"} · {promise.due_at ? when(promise.due_at, promise.due_time) : "No date"}</small>
@@ -214,19 +226,20 @@ function PromiseCard({ promise }) {
       {step.check_at && (step.is_sample ? <Jump id={promise.id} date={step.check_at}/> : step.sent_at && <CalendarLink title={step.deal_title} dueAt={step.check_at}/>)}
     </section>}
     {open && <div className="actions">
-      <Act icon={<Check/>} run={async () => { await result({ result: "kept" }); return "Saved as done."; }}>Mark as done</Act>
+      <Act cl="primary" icon={<Check/>} run={() => markDone(promise.id, promise.promise_text)}>Mark as done</Act>
       {promise.due_at && (promise.is_sample ? promise.status === "open" && !step && <Jump id={promise.id} date={promise.due_at}/>
         : <CalendarLink title={promise.deal_title} dueAt={promise.due_at} dueTime={promise.due_time}/>)}
-      <Act cl="plain" icon={promise.is_shared ? <Eye/> : <Lock/>} run={async () => { await call("/api/promises/share", { promiseId: promise.id, shared: !promise.is_shared }); return promise.is_shared ? "Saved. This promise is private." : "Saved. Your customer can see this promise if you share the page."; }}>{promise.is_shared ? "Shared" : "Private"}</Act>
-      <button type="button" className="plain" onClick={() => askAbout({ promiseId: promise.id })}>Ask about this<MessageCircle/></button>
+      <Act cl="outline" icon={promise.is_shared ? <Eye/> : <Lock/>} run={async () => { await call("/api/promises/share", { promiseId: promise.id, shared: !promise.is_shared }); return promise.is_shared ? "Saved. This promise is private." : "Saved. Your customer can see this promise if you share the page."; }}>{promise.is_shared ? "Shared" : "Private"}</Act>
+      <button type="button" className="outline" onClick={() => askAbout({ promiseId: promise.id })}>Ask about this<MessageCircle/></button>
     </div>}
+    {open && isDue && quickDates}
     {open && <LinkPromise promise={promise}/>}
-    <details><summary>{open ? "New date, or not needed?" : "More"}</summary>
-      {open && <><Fill label="Save new date" save={async read => { await result({ result: "moved", dueDate: read("date"), dueTime: read("time") || null }); return "New date saved."; }}>
+    <details className="promise-options"><summary>{open ? "Change date or close promise" : "More"}</summary>
+      {open && <>{!isDue && quickDates}<Fill cl="primary" label="Save new date" save={async read => { await result({ result: "moved", dueDate: read("date"), dueTime: read("time") || null }); return "New date saved."; }}>
         <div className="pair"><label>New date<input name="date" type="date" required defaultValue={promise.due_at ? isoDay(promise.due_at) : ""}/></label>
           <label>New time (optional)<input name="time" type="time" defaultValue={promise.due_time?.slice(0, 5) ?? ""}/></label></div>
       </Fill>
-      <Act run={async () => { await result({ result: "closed" }); return "Closed. Orma will stop following up on this."; }}>No longer needed</Act></>}
+      <Act cl="outline" run={async () => { await result({ result: "closed" }); return "Closed. Orma will stop following up on this."; }}>No longer needed</Act></>}
       <Act cl="danger" ask="Delete this promise for good?" run={async () => { await call("/api/promises/delete", { promiseId: promise.id }); return "Promise deleted. The change is saved."; }}>Delete</Act>
     </details>
   </article>;
@@ -249,7 +262,7 @@ function CustomerRows({ customers, empty }) {
 }
 
 function Home() {
-  const { saved, dictate, startUpdate, startAdd, ask, me } = useContext(Live);
+  const { saved, dictate, startUpdate, startAdd, ask, me, changed } = useContext(Live);
   const pasted = useRef(false);
   const {guide,setGuide,voice}=useContext(Live);
   const {previewDate,setPreviewDate} = useContext(Live);
@@ -287,7 +300,7 @@ function Home() {
       {box({ placeholder: me.voice ? "Type, speak or paste a chat…" : "Type or paste a chat…", example: firstExample })}
       <div className="actions"><button type="button" className="outline" onClick={() => go("#add")}>Add a customer<Plus/></button>
         <button type="button" className="plain" onClick={() => go("#new")}>See an example</button></div>
-    </section> : <>{box()}<Brief rows={rows} open={id => go(`#customer/${id}`)}/></>}
+    </section> : <>{box()}<Brief rows={rows} open={id => go(`#customer/${id}`)} done={row => markDone(row.promiseId, row.action).then(changed, problem => changed(problem.message))}/></>}
 
     {!saved.business && <article className="setup-reminder"><h2>Finish setting up your business</h2><p>Add your business name and services so Orma can personalise your workspace and draft more useful replies.</p>
       <button type="button" className="outline" onClick={() => go("#business")}>Set up my business<ArrowRight/></button></article>}
@@ -364,7 +377,7 @@ function PageMessage({ message }) {
 }
 
 function ShareBox({ deal, promises }) {
-  const { saved } = useContext(Live);
+  const { saved, me } = useContext(Live);
   const change = (action, text) => async () => { await call("/api/shares/change", { dealId: deal.id, action }); return text; };
   const shared = promises.filter(promise => promise.is_shared && promise.status !== "closed").length;
   const url = deal.share && `${location.origin}/p/${deal.share.token}`;
@@ -373,9 +386,9 @@ function ShareBox({ deal, promises }) {
     {!deal.value_text && !shared && <p><strong>Nothing to agree to yet.</strong> Add a price or share a promise first, and your customer can say yes or no.</p>}
     {!saved.business ? <button type="button" className="outline" onClick={() => go("#business")}>Add your name and business first<ArrowRight/></button>
       : !deal.share ? <Act cl="primary" icon={<Send/>} run={change("on", "Saved. The link is ready.")}>Create the link</Act> : <>
-        <label>Link<input readOnly value={url} onFocus={event => event.target.select()}/></label>
-        <div className="actions"><a className="outline" target="_blank" rel="noopener" href={url}>Preview shared page</a>
-          <a className="outline" target="_blank" rel="noopener" href={"https://wa.me/?text=" + encodeURIComponent(`Here is what we agreed${deal.title ? ` for ${deal.title}` : ""}: ${url}`)}>Send on WhatsApp</a>
+        {me.demo ? <Hint>In the real app you get a link to send on WhatsApp. In the demo, open the page here and reply as the customer.</Hint> : <label>Link<input readOnly value={url} onFocus={event => event.target.select()}/></label>}
+        <div className="actions">{me.demo ? <button type="button" className="outline" onClick={() => me.demo.preview(deal.share.token)}>Preview shared page<Eye/></button> : <><a className="outline" target="_blank" rel="noopener" href={url}>Preview shared page</a>
+          <a className="outline" target="_blank" rel="noopener" href={"https://wa.me/?text=" + encodeURIComponent(`Here is what we agreed${deal.title ? ` for ${deal.title}` : ""}: ${url}`)}>Send on WhatsApp</a></>}
           {deal.share.paused ? <Act run={change("resume", "Saved. The page is on.")}>Resume page</Act> : <Act run={change("pause", "Saved. The page is paused.")}>Pause page</Act>}
           <Act cl="danger" ask="Delete this link for good? Replies sent from the page are deleted too." run={change("stop", "Link deleted. The change is saved.")}>Delete link</Act></div></>}
   </details>;
@@ -614,7 +627,7 @@ function Account() {
   const { me,voice,saved,plan } = useContext(Live);
   const [watching,watch]=useState(false);
   const leave = path => async () => { await call(path, {}); location.replace("/"); return ""; };
-  return <><h1 tabIndex={-1}>Settings</h1><p>Signed in as {me.email}</p>
+  return <><h1 tabIndex={-1}>Settings</h1><p>{me.demo ? "You are in the demo. Everything here is made up and disappears when you leave or reload." : `Signed in as ${me.email}`}</p>
     {watching && <Guide industry={industries.find(d=>d.name===saved.business?.industry)??industries[0]} close={()=>watch(false)}/>}
     <article className="preferences">
       {!watching && <button onClick={()=>watch(true)}>Quick guide<BookOpen/></button>}
@@ -626,14 +639,16 @@ function Account() {
       <label>Spoken replies<select value={voice.mode} onChange={e=>voice.changeMode(e.target.value)}>
         <option value="silent">Silent</option><option value="smart">Smart voice</option><option value="always">Always speak</option>
       </select></label>
-      <Hint>Smart voice reads replies to dictated questions. Always speak reads every reply. Sarvam AI speaks the reply. If it is unavailable, Orma uses a voice on this device, and the answer always stays on screen. These preferences stay on this browser.</Hint>
+      <Hint>Smart voice reads replies to dictated questions. Always speak reads every reply. {me.demo ? "The demo uses a voice on this device," : "Sarvam AI speaks the reply. If it is unavailable, Orma uses a voice on this device,"} and the answer always stays on screen. These preferences stay on this browser.</Hint>
     </article>
     {plan && <article className="preferences"><h2>Your plan: Free</h2><p>Used this month:</p>
       <ul className="notice">{plan.lines.map(line => <li key={line}>{line}</li>)}</ul>
       <Hint>These start again on {plan.reset}. Orma is free during testing, so you can go over them. Reminders and saved promises always keep working. A paid plan with higher limits is planned at ₹299 a month.</Hint></article>}
+    {me.demo ? <div className="actions"><button type="button" className="primary" onClick={() => me.demo.leave("Register")}>Create account<ArrowRight/></button>
+      <button type="button" className="outline" onClick={() => me.demo.leave("Sample picker")}>Try another business</button><button type="button" className="plain" onClick={() => me.demo.leave("Welcome")}>Exit demo</button></div> : <>
     <div className="actions"><Act run={leave("/api/sign-out")}>Sign out</Act>
       <Act cl="danger" ask="Delete your account and everything you saved for good? This cannot be undone." run={leave("/api/account/delete")}>Delete my account and data</Act></div>
-    <details><summary>What Orma saves and who reads it</summary><NoticeList contact={me.contact}/></details></>;
+    <details><summary>What Orma saves and who reads it</summary><NoticeList contact={me.contact}/></details></>}</>;
 }
 
 /* A new update. Nothing is saved until the owner says so. */
@@ -707,7 +722,7 @@ function Group({ group, context, language, questions, at: readAt }) {
   const { trusted } = reviewScore(saved.reviews);
   const short = promise => trusted && !isDoubtful(promise, questions);
   const kept = (items, prefix, read, make) => items.flatMap((item, index) => (read(`${prefix}${index}.on`) ? [make(read, item, `${prefix}${index}.`)] : []));
-  return <section className="deal"><Fill cl="primary" label="Save" save={async read => {
+  return <section className="deal"><Fill save={async read => {
     const isOn = (prefix, index) => Boolean(read(`${prefix}${index}.on`));
     const removed = (items, prefix) => items.filter((item, index) => !item.added && !item.request && !item.like_left_out.length && !isOn(prefix, index));
     const [lostPromises, lostDetails] = [removed(promises, "p"), removed(group.details, "d")];
@@ -749,13 +764,16 @@ function Group({ group, context, language, questions, at: readAt }) {
 }
 
 function UpdateCard({ update }) {
-  const [done, setDone] = useState(false);
-  const [title, label] = { kept: ["Done", "Yes, mark as done"], moved: ["New date", `Yes, move to ${update.dueDate && when(`${update.dueDate}T09:00:00+05:30`, update.dueTime)}`], closed: ["No longer needed", "Yes, close it"] }[update.result];
-  return <article><small>{update.customer}</small><h2>{title}: {update.text}</h2><Hint>From your message: “{update.evidence}”</Hint>{done ? <p><Check size={16}/> Saved</p> : <Act cl="primary" run={async () => {
+  const [done, setDone] = useState("");
+  const words = { kept: "Done", moved: `New date, ${update.dueDate && when(`${update.dueDate}T09:00:00+05:30`, update.dueTime)}`, closed: "No longer needed" }[update.result];
+  if (done) return <article><small>{update.customer}</small><h2>{update.text}</h2><p><Check size={16}/> {done}</p></article>;
+  return <Fill save={async read => {
+    if (!read("u.on")) { setDone("Left as it was"); return ""; }
     const { dueAt } = await call("/api/promises/result", { promiseId: update.promiseId, result: update.result, dueDate: update.dueDate, dueTime: update.dueTime });
-    setDone(true);
+    setDone("Saved");
     return dueAt ? `Saved. The new date is ${when(dueAt, update.dueTime)}.` : "Saved. Orma will stop following up on this.";
-  }}>{label}</Act>}</article>;
+  }}><article className="found"><small>{update.customer}</small><label className="check"><input type="checkbox" name="u.on" value="1" defaultChecked/> <strong>{words}: {update.text}</strong></label>
+    <Hint>From your message: “{update.evidence}”</Hint></article></Fill>;
 }
 
 const usualSpeaker = source => (["call", "in_person"].includes(source) ? "owner" : "customer");
@@ -823,6 +841,17 @@ function NewUpdate({ start }) {
   const fromMessage = found ? groupByCustomer(found.data) : [];
   const groups = found && !fromMessage.length && byHand ? [{ person: null, company: null, deal: null, promises: [], details: [], news: [], scope: [] }] : fromMessage;
   const nothing = found && !groups.length && !found.data.updates.length;
+  // How many things Save all would save. null when there is nothing left to check.
+  const [ticked, setTicked] = useState(null);
+  const forms = () => [...(results.current?.querySelectorAll(".review > form, .review > .deal > form") ?? [])];
+  const count = () => {
+    const open = forms();
+    setTicked(open.length ? open.reduce((sum, form) => sum + [...new FormData(form)].filter(([name, value]) => name.endsWith(".on") || (name.endsWith(".choice") && value === "later")).length, 0) : null);
+  };
+  useEffect(count);
+  const recount = () => requestAnimationFrame(count);
+  // All are checked first, so a missing answer in one stops the rest from being saved without it.
+  const saveAll = () => { const open = forms(); if (open.every(form => form.reportValidity())) open.forEach(form => form.requestSubmit()); };
   return <><h1 tabIndex={-1}>Tell Orma what happened</h1>
     <details open={!saved.customers.length && !start?.text && !found}><summary>Try a made-up example</summary>{industryExamples(saved.business?.industry).map(([speaker, person, text]) => <button key={text} type="button" className="memory-entry" disabled={busy} onClick={() => read({ text, speaker, customerId: "", isSample: true }, person)}><span>{text}</span></button>)}</details>
     <p>Share a decision, a promise or both in one message. For example, “The customer approved the quote. I’ll send the invoice tomorrow.”</p>
@@ -836,17 +865,19 @@ function NewUpdate({ start }) {
         <label>Where did this come from?<select value={form.source} onChange={event => set({ source: event.target.value, ...(chosen.current ? {} : { speaker: usualSpeaker(event.target.value) }) })}>{Object.entries(sourceNames).map(Option)}</select></label></div>
       <label>Who is it about?<select value={form.customerId} onChange={event => set({ customerId: event.target.value })}><option value="">Let Orma work it out</option>{saved.customers.map(customer => Option([customer.id, nameOf(customer)]))}</select></label>
       {me.voice && <><label>Language for voice notes<select value={language} onChange={event => setLanguage(event.target.value)}>{languages.map(Option)}</select></label>
-        <Hint>Use made-up details in voice notes. Sarvam AI turns them into text, and may keep recordings and use them to improve its AI.</Hint></>}
+        <Hint>{me.demo ? "Use made-up details. Your browser may process speech online." : "Use made-up details in voice notes. Sarvam AI turns them into text, and may keep recordings and use them to improve its AI."}</Hint></>}
       <label className="check"><input type="checkbox" checked={form.isSample} onChange={event => set({ isSample: event.target.checked })}/> This is made up. Let me jump ahead to the due dates.</label>
     </details>
     <div ref={results} className="results"><p role="status">{status}</p>
       {found && <React.Fragment key={found.at}>
         {nothing && <><p>Nothing to save was found.</p><button type="button" className="outline" onClick={() => setByHand(true)}>Add what Orma missed<Plus/></button></>}
-        {!!groups.length && <h2>Check the details</h2>}
+        {(!!groups.length || !!found.data.updates.length) && <h2>Check the details</h2>}
         {found.data.questions.map(text => <p key={text} className="error">Question for you: {text}</p>)}
+        <div className="review" onChange={recount} onClick={recount}>
         {found.data.updates.map(update => <UpdateCard key={update.promiseId} update={update}/>)}
         {groups.map((group, index) => <Group key={index} group={group} context={found.context} language={found.data.language} questions={found.data.questions} at={found.at}/>)}
-        {groups.length > 1 && <button type="button" className="primary" onClick={() => results.current.querySelectorAll(".deal > form").forEach(form => form.requestSubmit())}>Save all<Check/></button>}
+        </div>
+        {ticked !== null && <div className="save-bar"><button type="button" className="primary" onClick={saveAll}>{ticked > 1 ? `Save all (${ticked})` : ticked ? "Save" : "Leave all of it out"}<Check/></button></div>}
         {found.data.notes.map(text => <p key={text}>Check: {text}</p>)}
         {nothing && found.speaker === "customer" && <><p>Orma read this as your customer’s words.</p>
           <button type="button" className="outline" onClick={() => read({ speaker: "owner" })}>I wrote this myself</button></>}
@@ -861,10 +892,15 @@ const pages = { home: Home, deals: Deals, customers: Customers, customer: Custom
 const navigation = [["home", "Home", House], ["deals", "Deals", BookOpen], ["customers", "Customers", Users], ["account","Settings",UserRound]];
 const readHash = () => { const [name, ...parts] = location.hash.slice(1).split("/"); return Object.hasOwn(pages, name) ? [name, ...parts] : ["home"]; };
 
-function Workspace({ me, signedOut }) {
+// me.demo is set only in the demo: how to leave it, and the shared page opened in place.
+export function Workspace({ me: person, signedOut }) {
+  const [preview, setPreview] = useState(null);
+  const [offer, setOffer] = useState(null);
+  const me = person.demo ? { ...person, demo: { ...person.demo, preview: setPreview } } : person;
   const [saved, setSaved] = useState(null);
   const [route, setRoute] = useState(readHash);
   const [message, setMessage] = useState("");
+  const [undo, setUndo] = useState(null);
   const [chatOpen, setChatOpen] = useState(false);
   const [conversation, setConversation] = useState([]);
   const [question, setQuestion] = useState("");
@@ -902,13 +938,23 @@ function Workspace({ me, signedOut }) {
   const countPlan = () => call("/api/usage").then(usage => setPlan(planUse(usage)), () => {});
   // Counts again after a voice note, an answer or a reply read aloud.
   useEffect(() => { if (!voice.phase && !voice.speaking && !pending) countPlan(); }, [voice.phase, voice.speaking, pending]);
-  async function changed(text) {
+  // result: the words to show, or { text, undo } when the change can be put back.
+  async function changed(result) {
+    const { text, undo: run } = result?.text ? result : { text: result };
     const ok=await load();
-    if (text && ok) setMessage(text);
+    if (!text || !ok) return;
+    // Shown on the next visit to Home, so the page does not move under the finger that just tapped.
+    if (me.demo) setOffer(previous => previous ?? "ready");
+    setMessage(text);
+    setUndo(run ? { text, run } : null);
+  }
+  async function putBack() {
+    setUndo(null);
+    try { await changed(await undo.run()); } catch (error) { setMessage(error.message); }
   }
   useEffect(() => {
     load();
-    const move = () => { if(readHash()[0]!=="home")setGuide(false);setRoute(readHash()); setChatOpen(false); setChosen(null); if (!location.hash.startsWith("#new")) setUpdate(null); if (location.hash !== "#add") setAdding(null); };
+    const move = () => { setOffer(previous => previous === "ready" ? "open" : previous); if(readHash()[0]!=="home")setGuide(false);setRoute(readHash()); setChatOpen(false); setChosen(null); if (!location.hash.startsWith("#new")) setUpdate(null); if (location.hash !== "#add") setAdding(null); };
     addEventListener("hashchange", move);
     return () => removeEventListener("hashchange", move);
   }, []);
@@ -936,8 +982,8 @@ function Workspace({ me, signedOut }) {
     const earlier = conversation.filter(item => item.playable && item.about === about?.key).slice(-3).map(item => ({ question: item.prompt, answer: item.summary }));
     let reply;
     try {
-      const { answer, promises } = await call("/api/ask", { question: prompt, about: about && { [about.field]: about.id }, earlier });
-      reply = { prompt, about: about?.key, playable:true, summary: answer, lines: promises.map(promise => `${promise.customer_name} · ${promise.promise_text} · ${promise.due_at ? when(promise.due_at, promise.due_time) : "No date"}`) };
+      const { answer, promises, lines } = await call("/api/ask", { question: prompt, about: about && { [about.field]: about.id }, earlier });
+      reply = { prompt, about: about?.key, playable:true, summary: answer, lines: lines ?? promises.map(promise => `${promise.customer_name} · ${promise.promise_text} · ${promise.due_at ? when(promise.due_at, promise.due_time) : "No date"}`) };
     } catch (error) {
       reply = { prompt, about: about?.key, summary: error.message };
     }
@@ -970,6 +1016,7 @@ function Workspace({ me, signedOut }) {
       setRoute(["home"]);
     } else go("#home");
   }
+  if (preview) return <><div className="shared-back"><button type="button" className="outline" onClick={() => { setPreview(null); load(); }}><ArrowLeft/>Back to {saved.business.name}</button><span>This is what your customer sees.</span></div><SharedPage token={preview}/></>;
   const mood=voice.phase==="Listening"?"listening":voice.phase||pending?"thinking":voice.speaking?"speaking":/saved|done/i.test(message)?"saved":chatOpen && conversation.at(-1)?.summary.endsWith("?")?"curious":"idle";
   return <Live.Provider value={{ me, saved, changed, dictate, ask, askAbout, startUpdate, startAdd, language, setLanguage, voice,guide,setGuide,previewDate,setPreviewDate,finishSetup,plan,countPlan,first:firstVisit.current }}>
     <aside className="live-sidebar" data-mood={mood}><span className="brand"><Elephant/>Orma</span><p>{me.email}</p>
@@ -977,23 +1024,26 @@ function Workspace({ me, signedOut }) {
         const selected = key === name || (key==="account" && ["business","memory"].includes(name)) || (key === "customers" && ["customer","add"].includes(name));
         return <button key={key} aria-current={selected ? "page" : undefined} onClick={() => go("#" + key)}>{selected && <motion.span layoutId="navigation-selection" className="nav-selection"/>}<Icon/><span>{label}</span></button>;
       })}</nav>
+      {me.demo && <button type="button" className="plain" onClick={() => me.demo.leave("Welcome")}>Exit demo</button>}
     </aside>
     <main className="workspace live-work"><div key={place} className="content">
       {name==="business" && firstVisit.current && <button className="plain" onClick={finishSetup}>Skip for now <ArrowRight/></button>}
       {["customer","new","add","business","memory"].includes(name) && !(name==="business" && firstVisit.current) && <button className="plain" onClick={() => go(name === "add" && id ? `#customer/${id}` : ["customer","add"].includes(name) ? "#customers" : ["memory","business"].includes(name)?"#account":"#home")}><ArrowLeft/>Back</button>}
+      {offer === "open" && name === "home" && <article className="demo-offer"><p><strong>Use this with your own customers.</strong> What you save in the demo is not kept.</p>
+        <div className="actions"><button type="button" className="primary" onClick={() => me.demo.leave("Register")}>Create account<ArrowRight/></button><button type="button" className="plain" onClick={() => setOffer("closed")}>Not now</button></div></article>}
       {["home","new"].includes(name) && plan?.notes.map(note => <p key={note} className="plan-note" role="status">{note}</p>)}
       {saved ? <Page key={place + (adding?.text ?? "")} id={id} part={name === "deals" ? id : part} start={name === "add" ? adding : update}/> : <p role="status">{message ? <button className="outline" onClick={load}>Try again</button> : "Loading…"}</p>}
     </div></main>
     {!chatOpen && voice.indicator}
     <OrmaChat voice={voice} mood={mood} busy={pending} rows={chatRows} about={about} askAll={() => setChosen({})} open={chatOpen} setOpen={open => { setChatOpen(open); if (open) setChosen(null); }} conversation={conversation} ask={(text, spoken) => startAdd(text) || ask(text, spoken)} question={question} setQuestion={setQuestion} dictate={dictate}
       />
-    <Feedback message={message} clear={setMessage}/>
+    <Feedback message={message} clear={setMessage} undo={undo?.text === message ? putBack : null}/>
   </Live.Provider>;
 }
 
 /* The page a customer opens from a link, without signing in */
 
-function SharedPage({ token }) {
+export function SharedPage({ token }) {
   const [page, setPage] = useState(null);
   const [error, setError] = useState("");
   const [sent, setSent] = useState("");
@@ -1040,11 +1090,12 @@ function SharedPage({ token }) {
     <Hint>{page.business} wrote what is on this page, using Orma, a student project in testing. What you send is saved for them until they delete it, or 31 January 2027 at the latest. Phone numbers and emails are hidden. Never share passwords, codes, or bank, ID or health details here.</Hint></>);
 }
 
-function demoStarted(){
-  fetch("/api/demo-start",{method:"POST",keepalive:true}).catch(()=>{});
-}
+// Counts only that an action happened in one demo, never what was typed. session is a random number for this visit, not saved.
+const countDemo = (session, action) => {
+  fetch("/api/demo-action", { method: "POST", keepalive: true, headers: { "Content-Type": "application/json" }, body: JSON.stringify({ session, action }) }).catch(() => {});
+};
 
-function Root() {
+export function Root() {
   // undefined while checking, null when signed out.
   const [me, setMe] = useState(undefined);
   const [error, setError] = useState("");
@@ -1061,8 +1112,6 @@ function Root() {
   useEffect(() => { check(); }, []);
   if (error) return <main><div className="narrow"><span className="brand"><Elephant/>Orma</span><p className="error" role="alert">{error}</p><button className="primary" onClick={check}>Try again</button></div></main>;
   if (me === undefined) return <p role="status" className="narrow">Loading…</p>;
-  if (me === null) return <Site.Provider value={{ SignIn, Policies, demoStarted, startPage: query.has("signin") ? "Login" : "Welcome" }}><App/></Site.Provider>;
+  if (me === null) return <Site.Provider value={{ SignIn, Policies, countDemo, startPage: query.has("signin") ? "Login" : "Welcome" }}><App Workspace={Workspace}/></Site.Provider>;
   return <MotionConfig reducedMotion="user">{me.agreed ? <Workspace me={me} signedOut={() => setMe(null)}/> : <Agree me={me} done={check}/>}</MotionConfig>;
 }
-const shared = /^\/p\/([\w-]{32})$/.exec(location.pathname);
-createRoot(document.getElementById("root")).render(shared ? <SharedPage token={shared[1]}/> : <Root/>);

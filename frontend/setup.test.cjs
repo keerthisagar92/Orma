@@ -20,17 +20,20 @@ const assert=require("node:assert/strict");
  await p.getByText(/Wedding album .* Demo/).waitFor();
  await click("Skip guide");
  await click("Try a sample");
+ const nav=name=>p.locator("nav").getByText(name).click();
  for(const d of industries){
- await p.locator(".demo-menu").evaluate(el=>el.open=true); await p.locator(".switch-demo select").selectOption(d.name);
- await p.locator(".brief").getByText(d.question,{exact:true}).waitFor();
+ await nav("Settings");await click("Try another business");await p.locator("select").selectOption(d.name);await click("Explore Orma")
+ await p.locator(".brief").getByText(d.question).waitFor();
  assert.ok(await p.evaluate(()=>document.body.scrollWidth<=innerWidth));
- await click("Settings");
- await p.getByText(d.faq[1],{exact:true}).waitFor();
- await click("Deals");
- await click("New update");
- await click("Use "+d.name.toLowerCase()+" example");
- assert.ok((await p.locator("textarea").first().inputValue()).includes(d.people[0]));
- await click("Home");
+ await nav("Settings");await click("Saved answers and learning");
+ await p.getByText(d.faq[1],{exact:true}).first().waitFor();
+ // The one-tap examples must all read well.
+ for(let example=0;example<3;example++){
+ await nav("Deals");await click("New update");
+ await p.getByText("Try a made-up example").click();
+ await p.locator(".memory-entry").nth(example).click();
+ await p.getByText("Check the details").waitFor();
+ }
  console.log(d.name,"passed");
  }
  await click("Exit demo");
@@ -40,14 +43,14 @@ const assert=require("node:assert/strict");
  await p.locator("select").selectOption("Photography");
  await click("Save and continue");
  await p.getByRole("heading",{name:"Hello, Dev"}).waitFor();
- assert.equal(await p.locator(".row").count(),0);
+ assert.equal(await p.locator(".brief").count(),0);
  await p.getByLabel("Update or question").fill("I will send Meera a quote tomorrow.");
  await click("Review update");
  await p.getByText("Check the details").waitFor();
- await click("Settings");
- await p.getByText("Portraits",{exact:true}).waitFor();
+ await click("Settings");await click("Saved answers and learning");
+ await p.getByText("Portraits",{exact:true}).first().waitFor();
  await click("Home");
- assert.equal(await p.locator(".row").count(),0);
+ assert.equal(await p.locator(".brief").count(),0);
  assert.deepEqual(errors,[]);
  console.log("profile passed");
  }finally{await b.close()}
