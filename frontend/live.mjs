@@ -66,15 +66,28 @@ export const messageWords = message => ({
   done: `Says this is done: ${message.promise_text}`, more_time: `Wants more time: ${message.promise_text}`,
 }[message.kind]);
 
+// What Ask Orma is about, from the ID the owner chose, or null for everything.
+export function chatSubject(saved, { promiseId, dealId, customerId }) {
+  const promise = saved.promises.find(item => item.id === promiseId);
+  const deal = saved.deals.find(item => item.id === dealId);
+  const customer = saved.customers.find(item => item.id === (promise?.customer_id ?? deal?.customer_id ?? customerId));
+  if (!customer) return null;
+  const [kind, field, id, label] = promise ? ['promise', 'promiseId', promise.id, promise.promise_text]
+    : deal ? ['deal', 'dealId', deal.id, `${nameOf(customer)} · ${dealTitle(deal)}`] : ['customer', 'customerId', customer.id, nameOf(customer)];
+  return { kind, field, id, label, key: `${kind}/${id}`, name: customer.name?.split(' ')[0] ?? customer.company,
+    changed: (saved.changes ?? []).some(change => change.customer_id === customer.id),
+    others: saved.promises.filter(item => item.customer_id === customer.id && isOpen(item)).length > 1 };
+}
+
 export function livePriorities({ customers, deals, promises, nextSteps, messages = [] }, today) {
   const rows = [];
   for (const message of messages) {
-    rows.push({ rank: 1, label: 'Reply needed', action: messageWords(message), reason: 'Sent from the page you shared.', due: '', id: message.customer_id, name: nameOf(customers.find(customer => customer.id === message.customer_id)) });
+    rows.push({ rank: 1, label: 'Reply needed', action: messageWords(message), reason: 'Sent from the page you shared.', due: '', id: message.customer_id, customerId: message.customer_id, dealId: message.deal_id, promiseId: message.promise_id, name: nameOf(customers.find(customer => customer.id === message.customer_id)) });
   }
   for (const customer of customers) {
     for (const detail of customer.details) {
       if (detail.kind === 'question' && !detail.resolved_at) {
-        rows.push({ rank: 1, label: 'Reply needed', action: detail.text, reason: 'Your customer asked this. Mark it answered on their page.', due: '', id: customer.id, name: nameOf(customer) });
+        rows.push({ rank: 1, label: 'Reply needed', action: detail.text, reason: 'Your customer asked this. Mark it answered on their page.', due: '', id: customer.id, customerId: customer.id, dealId: detail.deal_id, name: nameOf(customer) });
       }
     }
   }
@@ -94,11 +107,11 @@ export function livePriorities({ customers, deals, promises, nextSteps, messages
       else if (due && promise.after_due && isoDay(promise.after_due) > due) [rank, label, reason] = [1, 'Review', `“${before}” is due later than this promise.`];
       else [rank, label, reason] = [5, 'On hold', `Waiting for ${promise.after_owed_by === 'customer' ? 'your customer' : 'you'} to do “${before}”.`];
     }
-    rows.push({ rank, label, action: promise.promise_text, reason, due, id: promise.customer_id, name: promise.customer_name });
+    rows.push({ rank, label, action: promise.promise_text, reason, due, id: promise.customer_id, customerId: promise.customer_id, dealId: promise.deal_id, promiseId: promise.id, name: promise.customer_name });
   }
   for (const deal of deals) {
     if (deal.status === 'needs_you' && deal.why.startsWith('No news')) {
-      rows.push({ rank: 3, label: 'Quiet', action: dealTitle(deal), reason: deal.why, due: '', id: deal.customer_id, name: nameOf(customers.find(customer => customer.id === deal.customer_id)) });
+      rows.push({ rank: 3, label: 'Quiet', action: dealTitle(deal), reason: deal.why, due: '', id: deal.customer_id, customerId: deal.customer_id, dealId: deal.id, name: nameOf(customers.find(customer => customer.id === deal.customer_id)) });
     }
   }
   return rows.sort((one, other) => one.rank - other.rank || (one.due || '9').localeCompare(other.due || '9'));

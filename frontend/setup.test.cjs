@@ -26,6 +26,7 @@ const assert=require("node:assert/strict");
  assert.ok(await p.evaluate(()=>document.body.scrollWidth<=innerWidth));
  await click("Settings");
  await p.getByText(d.faq[1],{exact:true}).waitFor();
+ await click("Deals");
  await click("New update");
  await click("Use "+d.name.toLowerCase()+" example");
  assert.ok((await p.locator("textarea").first().inputValue()).includes(d.people[0]));

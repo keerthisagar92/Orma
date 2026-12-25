@@ -360,9 +360,6 @@ form > .primary,
   aside p {
     display: none;
   }
-  aside > .primary {
-    margin-left: auto;
-  }
   aside > .plain {
     margin-top: 0;
   }
@@ -530,8 +527,6 @@ aside p { color: #c3cde2; }
 aside .mark { background: #dfe6fa; color: #334679; }
 aside nav button:hover, aside > .plain:hover { background: #374562; }
 aside nav .active { background: #414f70; color: #fff; }
-aside > .primary { background: #dfe6fa; color: #263455; }
-aside > .primary:hover { background: #f0f3fc; }
 .relationship-header, .section-heading, .customer-heading {
   display: flex;
   justify-content: space-between;
@@ -571,7 +566,9 @@ aside > .primary:hover { background: #f0f3fc; }
 .memory-entry:hover { background: #e4eafd; }
 .memory-entry span { display: block; font-weight: 400; color: #475671; margin-top: 4px; }
 .relationship-memory > .outline { margin-top: 12px; }
-.customer-heading { justify-content: flex-start; }
+.customer-heading { justify-content: flex-start; flex-wrap: wrap; }
+.customer-heading > .primary { margin-left: auto; }
+.section-heading:has(> .actions), .section-heading:has(> h1) { flex-wrap: wrap; }
 .customer-heading .avatar { width: 60px; height: 60px; font-size: 20px; }
 .customer-heading h1 { margin: 4px 0; }
 .customer-heading small { text-transform: none; letter-spacing: 0; font-size: 13px; }
@@ -595,9 +592,8 @@ aside > .primary:hover { background: #f0f3fc; }
 .workspace .primary:hover { background: #1e4837; }
 aside { background: #233d36; }
 aside p { color: #c5d8cb; }
-aside .mark, aside > .primary { background: #dbeccf; color: #263f34; }
+aside .mark { background: #dbeccf; color: #263f34; }
 aside nav button:hover, aside > .plain:hover { background: #2d4b40; }
-aside > .primary:hover { background: #edf4e3; }
 aside nav button, .customer-tabs button {
   position: relative;
   isolation: isolate;
@@ -686,7 +682,6 @@ aside nav button[aria-current] { color: #f8fff8; }
   box-shadow: 0 3px 0 var(--button-edge), inset 0 1px 0 #ffffff2e;
   transition: background-color .16s ease, transform .16s ease, box-shadow .16s ease;
 }
-aside > .primary { --button-edge: #98b68d; }
 @media (hover: hover) and (prefers-reduced-motion: no-preference) {
   .primary:hover {
     transform: translateY(-1px);
@@ -739,7 +734,6 @@ button:is(.primary,.outline):enabled:active {
   @keyframes appear {from{opacity:0;translate:0 6px}}
 }
 button:is(.primary,.outline):enabled:is(:active,:hover){transform:none}
-aside>button.primary {--edge:#98b491}
 @media(prefers-reduced-motion:reduce){
   button:is(.primary,.outline):enabled:is(:active,:hover){translate:none}
 }
@@ -880,6 +874,9 @@ button.priority{grid-template-columns:1fr auto;gap:6px}
 .welcome-chat button{display:block;border:1px solid #ccdecf;margin:8px 0;background:white;text-align:left}
 .chat-log .exchange>p,.chat-log .exchange>div{font-size:14px;padding:12px 14px;margin:8px 0 14px;border-radius:16px 16px 16px 3px;background:#e8f0e4;color:#183d31;width:fit-content;max-width:94%}
 .chat-log .exchange>p{margin-left:auto;color:white;background:#2b5c4b;border-radius:16px 16px 3px 16px}
+.chat-about{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0;padding:6px 8px 6px 14px;background:#eaf1e6;font-size:13px}
+.chat-about span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.orma-chat .chat-about button{flex:none;font-size:13px;text-decoration:underline;padding:8px}
 .chat-log ul{padding-left:18px;margin-bottom:0}
 .orma-chat form{background:white;border-top:1px solid #dfe6da;padding:10px}
 .orma-chat input{min-width:0;flex:1;font-size:16px;margin:0;border:none;padding:10px}

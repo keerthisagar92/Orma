@@ -1,6 +1,6 @@
 ﻿const normalize = text => text.toLowerCase().replace(/[^\p{L}\p{N} ]/gu, " ").replace(/\s+/g, " ").trim();
 
-export function answerQuestion(text, customers, today, formatDate) {
+function answerQuestion(text, customers, today, formatDate) {
   const query = " " + normalize(text) + " ";
   const mentions = customers.filter(customer => {
     const name = normalize(customer.name);
@@ -43,4 +43,31 @@ export function answerQuestion(text, customers, today, formatDate) {
       task[1] ? formatDate(task[1]) : "No due date"
     ].join(" · "))
   } : { summary: "I found no open promises matching that question." };
+}
+
+// Answers the suggested questions from the priorities list, and leaves other questions to the rules above.
+// record is the customer the chat is about and task one promise of theirs, when chosen.
+// shortcut: fixed English questions, because the demo has no AI; the live app's AI answers in the owner's own words.
+export function answerAbout(text, { items, rows, record, task, today, date }) {
+  const say = (list, summary, none) => list.length ? { summary, lines: list.map(row => [row.name, row.action, row.reason, row.due && "Due " + date(row.due)].filter(Boolean).join(" · ")) } : { summary: none };
+  const words = normalize(text);
+  const [promise] = record && task ? record.tasks.filter(item => item[0] === task) : [];
+  if (promise && /^when is this due/.test(words)) return { summary: promise[1] ? "This is due on " + date(promise[1]) + (promise[1] < today ? ", so it is overdue." : promise[1] === today ? ", which is today." : ".") : "This has no date yet." };
+  if (promise && /depend on this/.test(words)) {
+    const next = record.tasks.filter(item => !item[4] && item[5] === task).map(item => item[0]);
+    return next.length ? { summary: "Yes. These wait for this promise.", lines: next } : { summary: "No. Nothing else is waiting for this promise." };
+  }
+  if (record && /^what else is open/.test(words)) {
+    const others = record.tasks.filter(item => !item[4] && item[0] !== task);
+    return others.length ? { summary: "Also open with " + record.name, lines: others.map(item => item[0] + (item[1] ? " · Due " + date(item[1]) : "")) } : { summary: "Nothing else is open with " + record.name + "." };
+  }
+  if (record && /^what changed/.test(words)) return record.log.length ? { summary: "Latest changes", lines: record.log.slice(0, 3) } : { summary: "Nothing has changed yet." };
+  if (/^what should i do next/.test(words)) return say(rows.filter(row => row.rank < 4).slice(0, 4), "Start here, based on your agreements.", "No action needed right now.");
+  if (/^what is (on hold|this waiting for)/.test(words)) return say(rows.filter(row => row.rank === 5 || row.label === "Review"), "Promises waiting on another step", "No linked promises are on hold.");
+  if (/^what am i waiting for/.test(words)) return say(rows.filter(row => row.label === "Waiting"), "You are waiting for these.", "You are not waiting for anything.");
+  if (/^what do they need a reply to/.test(words)) return say(rows.filter(row => row.label === "Reply needed"), "They are waiting for your reply.", "No reply is needed.");
+  if (record && /^what is still open/.test(words)) return say(rows, "Still open", "Nothing is open.");
+  const named = customer => (" " + words + " ").includes(" " + normalize(customer.name).split(" ")[0] + " ");
+  if (record && !named(record) && items.some(named)) return { summary: "This chat is about " + record.name + ". Choose “Ask about everything” below to ask about someone else." };
+  return answerQuestion(text, record ? [record] : items, today, date);
 }

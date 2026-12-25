@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { dateWarnings, dealStatus, matchCustomers, similarCustomers } from '../src/deals.js';
+import { dateWarnings, dealStatus, matchCustomers, narrowTo, similarCustomers } from '../src/deals.js';
 
 const now = new Date('2026-12-25T06:00:00Z');
 const deal = { id: 'd', outcome: null, last_activity: '2026-12-24T06:00:00Z' };
@@ -91,4 +91,16 @@ test('asks about a customer who might already be saved, without joining differen
   assert.deepEqual(ids({ name: 'Mee' }), []);
   assert.deepEqual(ids({ name: 'Rohan' }), []);
   assert.deepEqual(ids({}), []);
+});
+
+test('a question about one customer, deal or promise carries only that customer’s data', () => {
+  const saved = { business: { name: 'Mira' }, customers: [{ id: 'c1', name: 'Meera', company: null }, { id: 'c2', name: 'Arun', company: 'Lotus' }],
+    deals: [{ id: 'd1', customer_id: 'c1', title: 'Kitchen' }, { id: 'd2', customer_id: 'c2', title: null }],
+    promises: [{ id: 'p1', deal_id: 'd1', customer_id: 'c1', promise_text: 'Pay' }, { id: 'p2', deal_id: 'd2', customer_id: 'c2', promise_text: 'Call' }], changes: [{ customer_id: 'c2' }] };
+  const one = narrowTo(saved, { promiseId: 'p1' });
+  assert.deepEqual(one.about, { customer: 'Meera', deal: 'Kitchen', promise: 'Pay' });
+  assert.deepEqual([one.customers.length, one.deals.length, one.promises.map(item => item.id), one.changes.length], [1, 1, ['p1'], 0]);
+  assert.deepEqual(narrowTo(saved, { dealId: 'd2' }).about, { customer: 'Arun, Lotus', deal: 'Untitled deal' });
+  assert.deepEqual(narrowTo(saved, { customerId: 'c2' }).about, { customer: 'Arun, Lotus' });
+  for (const gone of [{}, { promiseId: 'x', customerId: 'c1' }, { dealId: 'x' }, { customerId: 'x' }]) assert.equal(narrowTo(saved, gone), null);
 });

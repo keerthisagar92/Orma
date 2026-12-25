@@ -8,7 +8,7 @@ async function exercise(browser,width){
   const errors=[];
   page.on('pageerror',e=>errors.push(e.message));
   const saved={customers:[],deals:[],promises:[],nextSteps:[],changes:[],business:null,answers:[],messages:[],reviews:[],style_edits:0,lessons:[],habits:{removed:[],missed:[],wording:[]}};
-  let fail=false;const added=[];
+  let fail=false;const added=[],asked=[];
   await page.addInitScript(()=>{
     window.played=[];
     const synth=Object.assign(new EventTarget(),{
@@ -30,6 +30,7 @@ async function exercise(browser,width){
     if(['/','/app.js','/style.css','/inter.woff2'].includes(route))return request.fulfill({path:path.join(__dirname,'../public',route==='/'?'index.html':route)});
     if(route==='/api/customers/add'){added.push(request.request().postDataJSON());return request.fulfill({status:201,json:{customerId:'c1',dealId:null}})}
     if(route==='/api/business/save')saved.business=request.request().postDataJSON();
+    if(route==='/api/ask')asked.push(request.request().postDataJSON());
     if(route==='/api/ask'&&fail)return request.fulfill({status:503,json:{error:'Temporarily unavailable'}});
     const json={'/api/me':{email:'tester@example.com',agreed:true,voice:true},'/api/overview':saved,'/api/business/save':{},'/api/ask':{answer:'No overdue promises.',promises:[]},'/api/transcribe':{text:'What is due?'},'/api/welcomed':{},'/api/usage':{used:{updates:0,voice_notes:0,spoken:0},free:{updates:20,voice_notes:10,spoken:5},resets:'2027-01-01'}}[route];
     // No Sarvam here, so replies fall back to the device voice.
@@ -155,6 +156,18 @@ async function exercise(browser,width){
   assert.deepEqual([added[2].customerId,added[2].person,added[2].company],[undefined,'Rohan','Lotus Cafe']);
   await click('Home');await click('Ask Orma');await page.getByLabel('Your question').fill('lets start a deal with ravi');await click('Send question');
   await see('Ravi, sunrise homes');
+  // A question from a customer page or a deal says what it is about, and the next one carries the last answer.
+  await page.goto('http://localhost:9978/?ask=1#customer/c1');await page.getByRole('heading',{name:'Asha'}).waitFor();
+  assert.equal(await page.locator('aside').getByText('New update').count(),0);await button('New update').waitFor();await fits();
+  await click('Ask Orma');await page.locator('.chat-about').getByText('Asha, Sunrise Homes').waitFor();
+  fail=false;asked.length=0;await click('What is still open?');await page.locator('.exchange').getByText('No overdue promises.').waitFor();
+  await page.getByLabel('Your question').fill('And after that?');await click('Send question');await page.locator('.exchange').nth(1).getByText('No overdue promises.').waitFor();await fits();
+  assert.deepEqual(asked.map(body=>[body.about,body.earlier.length]),[[{customerId:'c1'},0],[{customerId:'c1'},1]]);
+  await click('Minimize chat');await click('Ask about this deal');await page.locator('.chat-about').getByText('Asha, Sunrise Homes · Album d1').waitFor();
+  await click('What is still open?');await page.locator('.exchange').nth(2).getByText('No overdue promises.').waitFor();
+  assert.deepEqual([asked[2].about,asked[2].earlier],[{dealId:'d1'},[]]);
+  await click('Ask about everything');await page.getByLabel('Your question').fill('What is due?');await click('Send question');await page.locator('.exchange').nth(3).getByText('No overdue promises.').waitFor();
+  assert.deepEqual([asked[3].about,asked[3].earlier],[null,[]]);
   assert.deepEqual(errors,[]);
   console.log(width,'owner flow passed');
   await page.close();

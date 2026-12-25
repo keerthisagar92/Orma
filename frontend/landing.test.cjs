@@ -36,6 +36,25 @@ await click('Explore Orma');
 await page.locator('.brief').waitFor();
 await fits();
 await page.reload();await click('Try the demo');await click('Explore Orma');
+// Ask Orma follows what is open, and keeps suggesting after each answer.
+const chat=page.locator('.orma-chat'),suggest=name=>chat.getByRole('button',{name,exact:true}),last=()=>chat.locator('.exchange').last().innerText();
+await click('Ask Orma');assert.equal(await page.locator('.chat-about').count(),0);
+await suggest('What should I do next and why?').click();assert.match(await last(),/Start here/);
+assert.equal(await suggest('What should I do next and why?').count(),0);assert.ok(await chat.locator('.welcome-chat button').count()>0);
+await click('Minimize chat');await page.locator('nav').getByText('Customers').click();await page.locator('.row').filter({hasText:'Meera Nair'}).first().click();
+await click('Ask Orma');assert.match(await page.locator('.chat-about').innerText(),/Meera Nair/);
+await suggest('What is still open?').click();assert.match(await last(),/Meera Nair/);assert.doesNotMatch(await last(),/Arun|Leela|Dev/);
+await page.getByLabel('Your question').fill('What about Arun?');await click('Send question');assert.match(await last(),/This chat is about Meera Nair/);
+await fits();
+for(const name of await chat.locator('.welcome-chat button').allInnerTexts()){await suggest(name).click();assert.doesNotMatch(await last(),/Ask me about|couldn’t match/,name)}
+await suggest('Ask about everything').click();assert.equal(await page.locator('.chat-about').count(),0);
+await page.getByLabel('Your question').fill('What about Arun?');await click('Send question');assert.match(await last(),/Arun Das/);
+await click('Minimize chat');
+const card=page.locator('main article').filter({has:page.getByRole('button',{name:'Ask about this'})}).first(),task=await card.locator('h2').first().innerText();
+await card.getByRole('button',{name:'Ask about this'}).click();assert.match(await page.locator('.chat-about').innerText(),new RegExp(task));
+await suggest('When is this due?').click();assert.match(await last(),/This is due on/);
+await suggest('Does anything else depend on this?').click();assert.match(await last(),/^Does anything else depend on this\?\s+(Yes|No)\./);
+await click('Minimize chat');
 async function tell(text){await page.locator('nav').getByText('Home').click();await page.getByLabel('Update or question').fill(text);await click('Review update')}
 await tell('Meera sent the first design');
 await page.getByRole('heading',{name:'Send first design'}).waitFor();
@@ -117,4 +136,3 @@ assert.deepEqual(errors,[]);
 console.log('Live page passed');
 }finally{await browser.close()}
 })();
-

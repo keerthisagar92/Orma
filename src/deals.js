@@ -24,6 +24,17 @@ export function similarCustomers(customers, { name, company }) {
   return customers.filter(saved => matches.includes(saved) || (plain(name) && plain(saved.name) && sameStart(plain(saved.name), plain(name))));
 }
 
+// Only one customer's data, for a question about them, their deal or their promise. Returns null when it no longer exists.
+export function narrowTo(saved, { customerId, dealId, promiseId }) {
+  const promise = saved.promises.find(item => item.id === promiseId);
+  const deal = saved.deals.find(item => item.id === (promise?.deal_id ?? dealId));
+  const customer = saved.customers.find(item => item.id === (deal?.customer_id ?? customerId));
+  if (!customer || (promiseId && !promise) || (dealId && !deal)) return null;
+  const own = list => list.filter(item => item.customer_id === customer.id);
+  return { ...saved, customers: [customer], deals: own(saved.deals), promises: own(saved.promises), changes: own(saved.changes),
+    about: { customer: [customer.name, customer.company].filter(Boolean).join(', '), ...(deal && { deal: deal.title ?? 'Untitled deal' }), ...(promise && { promise: promise.promise_text }) } };
+}
+
 export const isOpen = promise => ['open', 'due'].includes(promise.status);
 
 // promises and steps belong to this deal. details belong to its customer.

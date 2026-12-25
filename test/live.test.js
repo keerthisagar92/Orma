@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { isDoubtful, livePriorities, reviewScore, planUse } from '../frontend/live.mjs';
+import { suggestQuestions } from '../frontend/ask.mjs';
+import { chatSubject, isDoubtful, livePriorities, reviewScore, planUse } from '../frontend/live.mjs';
 
 const at = day => `${day}T09:00:00+05:30`;
 const promise = (id, owed_by, day, more = {}) => ({ id, owed_by, due_at: day && at(day), status: 'open', promise_text: id, customer_id: 'c1', customer_name: 'Meera', ...more });
@@ -61,4 +62,26 @@ test('the free plan says nothing early, warns at four fifths, and never says sto
   assert.match(note, /^You’ve used your 20 free updates for this month\. You can keep going.*wait until 1 January\.$/);
   assert.equal(others.length, 0);
   assert.deepEqual(plan({ updates: 12 }).lines, ['12 of 20 updates', '0 of 10 voice notes', '0 of 5 replies read aloud']);
+});
+
+test('suggested questions fit what is open, and move on after each one is asked', () => {
+  const row = (label, rank) => ({ label, rank });
+  assert.deepEqual(suggestQuestions([], null), ['What should I do next and why?']);
+  assert.deepEqual(suggestQuestions([row('Overdue', 0), row('Waiting', 4)], null), ['What should I do next and why?', 'Any overdue promises?', 'What am I waiting for?']);
+  const meera = { kind: 'customer', name: 'Meera', changed: true };
+  assert.deepEqual(suggestQuestions([row('Waiting', 4)], meera), ['What am I waiting for from Meera?', 'What is still open?', 'What changed recently?']);
+  assert.deepEqual(suggestQuestions([row('Waiting', 4)], meera, ['What is still open?']), ['What am I waiting for from Meera?', 'What changed recently?']);
+  assert.deepEqual(suggestQuestions([row('On hold', 5)], { kind: 'promise', name: 'Meera' })[0], 'What is this waiting for?');
+  const asked = ['When is this due?', 'Does anything else depend on this?'];
+  assert.deepEqual(suggestQuestions([], { kind: 'promise', name: 'Meera' }, asked), ['When is this due?']);
+});
+
+test('the chat is about the promise, the deal, the customer, or everything', () => {
+  const saved = { customers: [{ id: 'c1', name: 'Meera Nair', company: null, details: [] }], deals: [{ id: 'd1', customer_id: 'c1', title: 'Kitchen', status: 'waiting', why: '' }],
+    promises: [promise('p1', 'owner', '2026-12-25', { deal_id: 'd1' }), promise('p2', 'customer', '2026-12-30', { deal_id: 'd1' })], nextSteps: [], changes: [] };
+  assert.equal(chatSubject(saved, {}), null);
+  assert.equal(chatSubject(saved, { customerId: 'gone' }), null);
+  assert.deepEqual([chatSubject(saved, { customerId: 'c1' }).label, chatSubject(saved, { dealId: 'd1' }).label, chatSubject(saved, { promiseId: 'p1' }).label], ['Meera Nair', 'Meera Nair · Kitchen', 'p1']);
+  const about = chatSubject(saved, { promiseId: 'p1' });
+  assert.deepEqual(livePriorities(saved, '2026-12-25').filter(row => row[about.field] === about.id).map(row => row.action), ['p1']);
 });

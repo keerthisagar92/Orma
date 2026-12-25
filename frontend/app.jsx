@@ -2,12 +2,13 @@ import {DealFilters, statusNames} from "./deal-filters.jsx";
 import {AddForm, Directory} from "./companies.jsx";
 import {similarCustomers} from "../src/deals.js";
 import { findMemoryRule, learnFromReply, memoryIntent } from "./memory.mjs";
-import { answerQuestion } from "./assistant.js";
+import { answerAbout } from "./assistant.js";
 import { draftPromise, localDate, readAddRequest, readNews } from "./promise-draft.js";
 import React, { useEffect, useState as state } from "react";
 import { AnimatePresence, motion, MotionConfig, useReducedMotion } from "motion/react";
 import { Minus, House, BookOpen, Users, Brain, ArrowRight, ArrowLeft, Mic, Plus, Check, ChevronRight, Lock, Send, Eye, EyeOff, Trash2, Clock, Leaf, RotateCcw, PenLine, CalendarDays, MessageCircle } from "lucide-react";
 import {blocker,choices,priorities} from "./agreements.mjs";
+import {suggestQuestions} from "./ask.mjs";
 // The live site fills this in. Without it, everything here is the made-up demo.
 export const Site=React.createContext(null);
 export const firstExample="Meera will send the measurements on Friday";
@@ -136,12 +137,14 @@ const panelEntrance = {
   visible: { opacity: 1, y: 0, transition: { duration: 0.34, ease: "easeOut" } }
 };
 
-const demoPrompts=["What should I do next and why?", "What is on hold?", "What’s due today?", "Any overdue promises?", "Who’s waiting for a reply?"];
-export function OrmaChat({open,setOpen,conversation,ask,question,setQuestion,dictate,prompts=demoPrompts,voice,busy=false,mood=""}) {
+export function OrmaChat({open,setOpen,conversation,ask,question,setQuestion,dictate,rows,about,askAll,voice,busy=false,mood=""}) {
   const spoken=React.useRef(false);
   const trigger=React.useRef(null);
   const input=React.useRef(null);
   const log=React.useRef(null);
+  // Only questions asked about the same thing count as already asked.
+  const prompts=suggestQuestions(rows,about,conversation.filter(reply=>reply.about===about?.key).map(reply=>reply.prompt));
+  const suggestions=prompts.map(prompt=><button type="button" key={prompt} disabled={busy||!!voice?.phase} onClick={()=>ask(prompt)}>{prompt}</button>);
   function close(){
     setOpen(false);
     trigger.current?.focus({preventScroll:true});
@@ -155,7 +158,7 @@ export function OrmaChat({open,setOpen,conversation,ask,question,setQuestion,dic
   },[open]);
   useEffect(()=>{
     if(open && log.current) log.current.scrollTop=log.current.scrollHeight;
-  },[open,conversation]);
+  },[open,conversation,about?.key]);
   return <>
     <button ref={trigger} data-mood={mood} className="chat-trigger" title="Ask Orma" aria-label="Ask Orma" aria-expanded={open} aria-haspopup="dialog" onClick={()=>setOpen(true)} hidden={open}>
       <Elephant/><MessageCircle size={18}/>
@@ -165,15 +168,14 @@ export function OrmaChat({open,setOpen,conversation,ask,question,setQuestion,dic
       <header><Elephant/><strong>Ask Orma</strong>{voice && <select title="Spoken replies on this device" aria-label="Spoken replies" value={voice.mode} onChange={e=>voice.changeMode(e.target.value)}><option value="silent">Silent</option><option value="smart">Smart voice</option><option value="always">Always speak</option></select>}<button aria-label="Minimize chat" title="Minimize" onClick={close}><Minus/></button></header>
       <div className="chat-log" ref={log} role="log" aria-label="Conversation">
         {!conversation.length && <div className="welcome-chat">
-          <p>What would you like to know about your customers or promises?</p>
-          {prompts.map(prompt =>
-            <button key={prompt} disabled={busy||!!voice?.phase} onClick={()=>ask(prompt)}>{prompt}</button>)}
-        </div>}
+          <p>What would you like to know about {about?about.label:"your customers or promises"}?</p>{suggestions}</div>}
         {conversation.map((reply,index)=>{const {prompt,summary,lines}=reply;return (<div className="exchange" key={index}>
           <p>{prompt}</p><div>{summary}
           {!!lines?.length && <ul>{lines.map((line,i)=><li key={i}>{line}</li>)}</ul>}</div>
         {voice?.controls(reply)}</div>)})}
+        {!!conversation.length && !busy && <div className="welcome-chat" role="group" aria-label="Suggested questions">{suggestions}</div>}
       </div>
+      {about && <p className="chat-about"><span>About: <strong>{about.label}</strong></span><button type="button" onClick={()=>{askAll();input.current.focus()}}>Ask about everything</button></p>}
       {voice?.indicator}
       <form onSubmit={e=>{e.preventDefault();if(!busy&&!voice?.phase){ask(question,spoken.current);spoken.current=false}input.current.focus()}}>
         <input ref={input} aria-label="Your question" placeholder="Ask a question…" value={question} readOnly={!!voice?.phase} disabled={busy} onChange={e=>{spoken.current=false;setQuestion(e.target.value)}} required/>
@@ -488,17 +490,16 @@ export function App() {
   const [question, setQuestion] = state("");
   const [chatOpen,setChatOpen]=state(false);
   const [conversation, setConversation] = state([]);
+  // What the chat is about: the open customer, one promise of theirs, or everything.
+  const [chosen,setChosen]=state(null);
+  const subject=page==="Customer" && chosen!=="all" ? items[id] : null;
+  const chatRows=priorities(items,today).filter(row=>!subject || (row.id===id && (!chosen || row.task===chosen)));
+  const about=subject && {kind:chosen?"promise":"customer",key:id+"/"+(chosen||""),name:subject.name.split(" ")[0],label:chosen||[subject.name,subject.job].filter(Boolean).join(" · "),
+    changed:subject.log.length>0,others:subject.tasks.filter(t=>!t[4]).length>1};
   function ask(text) {
     const prompt = text.trim();
     if (!prompt) return;
-    const plan=priorities(items,today);
-    const response = /^what should i do next/i.test(prompt) ?
-      {summary:plan.length?"Start here, based on your agreements.":"No open promises or messages.", lines:plan.filter(r=>r.rank<4).slice(0,4).map(r=>r.name+" · "+r.action+" — "+r.reason+(r.due?" Due "+date(r.due)+".":""))} :
-      /^what is on hold/i.test(prompt) ?
-      {summary:"Promises waiting on another step",lines:plan.filter(r=>r.rank===5||r.label==="Review").map(r=>r.name+" · "+r.action+" — "+r.reason)} :
-      answerQuestion(prompt, items, today, date);
-    if(response.lines?.length===0 && /^what (should i do next|is on hold)/i.test(prompt)) response.summary=/on hold/i.test(prompt)?"No linked promises are on hold.":"No action needed right now.";
-    setConversation(previous => [...previous, { prompt, ...response }]);
+    setConversation(previous => [...previous, { prompt, about:about?.key, ...answerAbout(prompt, {items,rows:chatRows,record:subject,task:chosen,today,date}) }]);
     setQuestion("");
   }
   function dictate(onText) {
@@ -554,6 +555,7 @@ export function App() {
   const guideLink=watch?null:<button className="plain guide-link" onClick={()=>setWatch(true)}><BookOpen/> Quick guide</button>;
   function go(p) {
     setChatOpen(false);
+    setChosen(null);
     setWatch(page==="Register" && p==="Get started");
     setNoteSave(0);
     P(p);
@@ -824,7 +826,7 @@ export function App() {
     body = <>
       <header className="relationship-header">
         <div><p>{home ? date(today)+" \u00b7 "+biz : biz}</p><h1>{home ? "Hello, " + owner : pageLabel(page)}</h1></div>
-        {page==="Customers" && btn("Add customer",()=>add(),<Plus/>,"outline")}
+        {!home && <div className="actions">{page==="Customers" && btn("Add customer",()=>add(),<Plus/>,"outline")}{btn("New update",capture,<Plus/>)}</div>}
         {home && !fresh && <TestDate sample={mode==="Sample"} today={today} baseline={mode==="Sample" ? "2026-12-25" : localDate(new Date())} change={H}/>}
       </header>
       {home && mode==="Sample" && <details key={industry.name} className="demo-menu"><summary>Demo controls</summary><div>
@@ -929,7 +931,7 @@ export function App() {
     <p className="hint">Details supplied by {owner}. Orma is an AI assistant. Never share passwords, codes or payment information here.</p>
     {btn("Report this page", () => S("Demo only. No report was sent."), null, "plain")}
   </>;
-  else if (page === "Customer") body = <><header className="customer-heading"><b className="avatar">{c.name.split(" ").map(part => part[0]).join("").slice(0, 2)}</b><div>{title(c.job || "Customer", c.name)}</div></header><p>{money(c.price)} · {c.tasks.filter((t) => !t[4]).length} open promises</p>{c.decision && <p>Proposal {c.decision}</p>}<div className="actions">{btn("Preview shared page", () => go("Shared"), <Eye />)}{btn("Simulate WhatsApp send", () => {
+  else if (page === "Customer") body = <><header className="customer-heading"><b className="avatar">{c.name.split(" ").map(part => part[0]).join("").slice(0, 2)}</b><div>{title(c.job || "Customer", c.name)}</div>{btn("New update",capture,<Plus/>)}</header><p>{money(c.price)} · {c.tasks.filter((t) => !t[4]).length} open promises</p>{c.decision && <p>Proposal {c.decision}</p>}<div className="actions">{btn("Preview shared page", () => go("Shared"), <Eye />)}{btn("Simulate WhatsApp send", () => {
     event("Share simulated");
     S("Demo only. No message sent.");
   }, <Send />, "outline")}{btn("New deal", () => add({customer:{...c,id}}), <Plus />, "outline")}</div><div className="customer-tabs" role="group" aria-label="Customer views">
@@ -955,7 +957,7 @@ export function App() {
     event.preventDefault();
     const newDate = new FormData(event.currentTarget).get("newDate");
     if (newDate && newDate !== t[1]) taskEdit(i, 1, newDate);
-  }}><input aria-label="New due date" name="newDate" type="date" defaultValue={t[1]} required /><button className="outline">Change date</button></form>{btn("No longer needed", () => taskEdit(i, 4, "Closed"), null, "outline")}</div></article>)}{btn(c.paused ? "Resume assistant" : "Pause assistant", () => patch({ paused: !c.paused }), null, "outline")}</> : tab === "Facts" ? <article><h2>Customer details</h2>{c.job && <p>{c.job}</p>}<p>{money(c.price)}</p><form key={id} onBlur={event => {
+  }}><input aria-label="New due date" name="newDate" type="date" defaultValue={t[1]} required /><button className="outline">Change date</button></form>{btn("No longer needed", () => taskEdit(i, 4, "Closed"), null, "outline")}{btn("Ask about this", () => {setChosen(t[0]);setChatOpen(true)}, <MessageCircle />, "plain")}</div></article>)}{btn(c.paused ? "Resume assistant" : "Pause assistant", () => patch({ paused: !c.paused }), null, "outline")}</> : tab === "Facts" ? <article><h2>Customer details</h2>{c.job && <p>{c.job}</p>}<p>{money(c.price)}</p><form key={id} onBlur={event => {
     // Leaving without pressing Save used to lose what was typed.
     const [note, company] = ["relationship-note", "company"].map(name => event.currentTarget.elements[name].value.trim());
     if (note !== (c.note || "") || company !== (c.company || "")) patch({ note, company });
@@ -978,6 +980,6 @@ export function App() {
       <Icon /><span>{pageLabel(name)}</span>
     </button>;
   })}
-</nav>{!["Home","Capture","Confirm","Add"].includes(page) && btn("New update", capture, <Plus />)}{btn("Exit demo", () => exitDemo("Welcome"), <RotateCcw />, "plain")}</aside>}
-<motion.main key={page} initial={reduceMotion ? false : { opacity: 0, y: 11 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.28, ease: "easeOut" }} className={inside ? "workspace" : ""}>{welcome ? body : <div className={watch?"split-guide":""}><div className={inside ? "content" : "narrow"}>{!guest && !inside && !watch && <div className="guide-bar">{guideLink}</div>}{!inside ? guest ? <div className="line"><b>{biz}</b>{btn("Back", () => go("Customer"), <ArrowLeft />, "plain")}</div> : top : !nav[page] && btn("Back", () => go(page === "Confirm" ? "Capture" : ["Capture","Add"].includes(page) ? back : "Home"), <ArrowLeft />, "plain")}{body}</div>{watch && <Guide industry={industry} close={()=>setWatch(false)}/>}</div>}</motion.main>{inside && <OrmaChat open={chatOpen} setOpen={setChatOpen} conversation={conversation} question={question} setQuestion={setQuestion} ask={text=>openAdd(text)||ask(text)} dictate={dictate}/>}<Feedback message={msg} clear={S}/></MotionConfig>;
+</nav>{btn("Exit demo", () => exitDemo("Welcome"), <RotateCcw />, "plain")}</aside>}
+<motion.main key={page} initial={reduceMotion ? false : { opacity: 0, y: 11 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.28, ease: "easeOut" }} className={inside ? "workspace" : ""}>{welcome ? body : <div className={watch?"split-guide":""}><div className={inside ? "content" : "narrow"}>{!guest && !inside && !watch && <div className="guide-bar">{guideLink}</div>}{!inside ? guest ? <div className="line"><b>{biz}</b>{btn("Back", () => go("Customer"), <ArrowLeft />, "plain")}</div> : top : !nav[page] && btn("Back", () => go(page === "Confirm" ? "Capture" : ["Capture","Add"].includes(page) ? back : "Home"), <ArrowLeft />, "plain")}{body}</div>{watch && <Guide industry={industry} close={()=>setWatch(false)}/>}</div>}</motion.main>{inside && <OrmaChat rows={chatRows} about={about} askAll={()=>setChosen("all")} open={chatOpen} setOpen={open=>{setChatOpen(open);if(open)setChosen(null)}} conversation={conversation} question={question} setQuestion={setQuestion} ask={text=>openAdd(text)||ask(text)} dictate={dictate}/>}<Feedback message={msg} clear={S}/></MotionConfig>;
 }

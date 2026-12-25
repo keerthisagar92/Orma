@@ -5,9 +5,9 @@ import {readAddRequest} from "./promise-draft.js";
 import React, { useContext, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { motion, MotionConfig } from "motion/react";
-import { ArrowLeft, ArrowRight, BookOpen, Brain, Check, ChevronRight, Eye, House, Lock, Mic, Plus, Send, UserRound, Users } from "lucide-react";
+import { ArrowLeft, ArrowRight, BookOpen, Brain, Check, ChevronRight, Eye, House, Lock, MessageCircle, Mic, Plus, Send, UserRound, Users } from "lucide-react";
 import { App, Brief, Composer, Elephant, firstExample, Feedback, Guide, OrmaChat, Site, TestDate, Week } from "./app.jsx";
-import { call, clock, day, dealTitle, groupByCustomer, isoDay, isDoubtful, isOpen, livePriorities, messageWords, nameOf, planUse, reviewScore, shortDay, when } from "./live.mjs";
+import { call, chatSubject, clock, day, dealTitle, groupByCustomer, isoDay, isDoubtful, isOpen, livePriorities, messageWords, nameOf, planUse, reviewScore, shortDay, when } from "./live.mjs";
 import { industries } from "./industries.mjs";
 import { maskDetails } from "../public/mask.js";
 
@@ -34,6 +34,7 @@ const examples = [
 const Live = React.createContext(null);
 const go = hash => { location.hash = hash; };
 const Option = ([value, label]) => <option key={value} value={value}>{label}</option>;
+const NewUpdateButton = () => <button type="button" className="primary" onClick={() => go("#new")}>New update<Plus/></button>;
 const Hint = ({ children }) => <p className="hint">{children}</p>;
 
 // Runs one change, shows an error beside the button and lets the owner try again.
@@ -194,7 +195,7 @@ function LinkPromise({ promise }) {
 }
 
 function PromiseCard({ promise }) {
-  const { saved } = useContext(Live);
+  const { saved, askAbout } = useContext(Live);
   const open = isOpen(promise);
   const step = open && saved.nextSteps.find(item => item.promise_id === promise.id);
   const result = body => call("/api/promises/result", { promiseId: promise.id, ...body });
@@ -217,6 +218,7 @@ function PromiseCard({ promise }) {
       {promise.due_at && (promise.is_sample ? promise.status === "open" && !step && <Jump id={promise.id} date={promise.due_at}/>
         : <CalendarLink title={promise.deal_title} dueAt={promise.due_at} dueTime={promise.due_time}/>)}
       <Act cl="plain" icon={promise.is_shared ? <Eye/> : <Lock/>} run={async () => { await call("/api/promises/share", { promiseId: promise.id, shared: !promise.is_shared }); return promise.is_shared ? "Saved. This promise is private." : "Saved. Your customer can see this promise if you share the page."; }}>{promise.is_shared ? "Shared" : "Private"}</Act>
+      <button type="button" className="plain" onClick={() => askAbout({ promiseId: promise.id })}>Ask about this<MessageCircle/></button>
     </div>}
     {open && <LinkPromise promise={promise}/>}
     <details><summary>{open ? "New date, or not needed?" : "More"}</summary>
@@ -305,7 +307,7 @@ function Deals({ part }) {
   const matching = name => saved.deals.filter(deal => name === "all" || dealGroup(deal) === name);
   const rank = Object.keys(statusNames);
   const deals = matching(filter).sort((one, other) => rank.indexOf(dealGroup(one)) - rank.indexOf(dealGroup(other)));
-  return <><h1 tabIndex={-1}>Deals</h1><p>Open a deal to see what you promised, what you’re waiting for and why.</p>
+  return <><div className="section-heading"><h1 tabIndex={-1}>Deals</h1><NewUpdateButton/></div><p>Open a deal to see what you promised, what you’re waiting for and why.</p>
     <DealFilters filter={filter} matching={matching} change={name=>go(name==="all"?"#deals":"#deals/"+name)}/>
     <div className="relationship-list">{deals.map(deal => {
       const customer = saved.customers.find(item => item.id === deal.customer_id);
@@ -317,7 +319,7 @@ function Deals({ part }) {
 function Customers() {
   const { saved } = useContext(Live);
   const [search, setSearch] = useState("");
-  return <><div className="section-heading"><h1 tabIndex={-1}>Customers</h1><button type="button" className="outline" onClick={() => go("#add")}>Add customer<Plus/></button></div>
+  return <><div className="section-heading"><h1 tabIndex={-1}>Customers</h1><div className="actions"><button type="button" className="outline" onClick={() => go("#add")}>Add customer<Plus/></button><NewUpdateButton/></div></div>
     <Directory people={saved.customers.map(p=>({...p,note:[p.note,remember(p)].filter(Boolean).join(" ")}))}
       deals={saved.deals.map(d=>({id:d.customer_id,title:dealTitle(d),closed:d.status==="closed",status:dealLabel(d),value:d.value_text,amount:d.value_amount}))}
       tasks={livePriorities(saved,isoDay(Date.now()))} open={id=>go("#customer/"+id)} history={p=><History id={p.id}/>}>
@@ -458,12 +460,13 @@ function PriceInputs({ label, at = "", text, amount }) {
 }
 
 function DealCard({ deal }) {
-  const { saved } = useContext(Live);
+  const { saved, askAbout } = useContext(Live);
   const promises = saved.promises.filter(promise => promise.deal_id === deal.id);
   const finished = promises.filter(promise => !isOpen(promise));
   const outcome = (label, value, message, ask) => <Act ask={ask} run={async () => { await call("/api/deals/outcome", { dealId: deal.id, outcome: value }); return message; }}>{label}</Act>;
   return <section className="deal"><div className="section-heading"><h2>{dealTitle(deal)}</h2><Pill deal={deal}/></div>
     {deal.value_text && <p>{priceLabel(deal.value_text, deal.value_amount)}</p>}<Hint>Why: {deal.why}</Hint>
+    <button type="button" className="plain" onClick={() => askAbout({ dealId: deal.id })}>Ask about this deal<MessageCircle/></button>
     <Scope deal={deal}/>
     {saved.messages.filter(message => message.deal_id === deal.id).map(message => <PageMessage key={message.id} message={message}/>)}
     {promises.filter(isOpen).map(promise => <PromiseCard key={promise.id} promise={promise}/>)}
@@ -533,7 +536,7 @@ function Customer({ id, part }) {
   const deals = saved.deals.filter(deal => deal.customer_id === id).sort((one, other) => (one.status === "closed") - (other.status === "closed"));
   const tab = ["history", "knows"].includes(part) ? part : "now";
   return <>
-    <header className="customer-heading"><Avatar customer={customer}/><div>{customer.name && customer.company && <small>{customer.company}</small>}<h1 tabIndex={-1}>{customer.name ?? customer.company}</h1></div></header>
+    <header className="customer-heading"><Avatar customer={customer}/><div>{customer.name && customer.company && <small>{customer.company}</small>}<h1 tabIndex={-1}>{customer.name ?? customer.company}</h1></div><NewUpdateButton/></header>
     {customer.is_sample && <Hint>Made up, so you can jump ahead to due dates.</Hint>}
     <div className="customer-tabs" role="group" aria-label="Customer views">{[["now", "Now"], ["history", "History"], ["knows", "What Orma knows"]].map(([key, label]) =>
       <button key={key} aria-pressed={tab === key} onClick={() => go(`#customer/${id}/${key}`)}>{tab === key && <span className="view-selection"/>}<span>{label}</span></button>)}</div>
@@ -553,7 +556,7 @@ function Customer({ id, part }) {
       {(customer.note || remember(customer)) && <section className="customer-note">{customer.note && <p>{customer.note}</p>}{remember(customer) && <p>{remember(customer)}</p>}</section>}
       {customer.details.filter(detail => detail.kind === "question" && !detail.resolved_at).map(detail => <DetailCard key={detail.id} detail={detail}/>)}
       {deals.map(deal => <DealCard key={deal.id} deal={deal}/>)}{!deals.length && <p>No deals yet.</p>}
-      <button type="button" className="outline" onClick={() => go(`#add/${id}`)}>New deal<Plus/></button>
+      <div className="actions"><button type="button" className="outline" onClick={() => go(`#add/${id}`)}>New deal<Plus/></button></div>
       <Act run={async () => { await call("/api/customers/pause", { customerId: id, paused: !customer.drafts_paused }); return customer.drafts_paused ? "Saved. Orma will draft messages again." : "Saved. Orma will not draft messages for this customer."; }}>{customer.drafts_paused ? "Resume assistant" : "Pause assistant"}</Act>
       <Hint>{customer.drafts_paused ? "Paused. You still get reminders, without drafted messages." : "Pausing stops drafted messages for this customer. Reminders still appear."}</Hint>
     </>}
@@ -904,7 +907,7 @@ function Workspace({ me, signedOut }) {
   }
   useEffect(() => {
     load();
-    const move = () => { if(readHash()[0]!=="home")setGuide(false);setRoute(readHash()); setChatOpen(false); if (!location.hash.startsWith("#new")) setUpdate(null); if (location.hash !== "#add") setAdding(null); };
+    const move = () => { if(readHash()[0]!=="home")setGuide(false);setRoute(readHash()); setChatOpen(false); setChosen(null); if (!location.hash.startsWith("#new")) setUpdate(null); if (location.hash !== "#add") setAdding(null); };
     addEventListener("hashchange", move);
     return () => removeEventListener("hashchange", move);
   }, []);
@@ -916,6 +919,11 @@ function Workspace({ me, signedOut }) {
     document.querySelector("main h1")?.focus({ preventScroll: true });
   }, [place]);
 
+  // What the chat is about: a promise or deal the owner chose, the open customer, or everything.
+  const [chosen, setChosen] = useState(null);
+  const askAbout = target => { setChosen(target); setChatOpen(true); };
+  const about = saved && chatSubject(saved, chosen ?? (route[0] === "customer" ? { customerId: route[1] } : {}));
+  const chatRows = saved ? livePriorities(saved, isoDay(Date.now())).filter(row => !about || row[about.field] === about.id) : [];
   async function ask(text,spoken=false) {
     const ticket=voice.generation.current;
     const prompt = maskDetails(text.trim());
@@ -923,13 +931,14 @@ function Workspace({ me, signedOut }) {
     asking.current = true;setPending(true);voice.stopSpeech();
     setChatOpen(true);
     setQuestion("");
-    setConversation(previous => [...previous, { prompt, summary: "Checking what you saved…" }]);
+    setConversation(previous => [...previous, { prompt, about: about?.key, summary: "Checking what you saved…" }]);
+    const earlier = conversation.filter(item => item.playable && item.about === about?.key).slice(-3).map(item => ({ question: item.prompt, answer: item.summary }));
     let reply;
     try {
-      const { answer, promises } = await call("/api/ask", { question: prompt });
-      reply = { prompt, playable:true, summary: answer, lines: promises.map(promise => `${promise.customer_name} · ${promise.promise_text} · ${promise.due_at ? when(promise.due_at, promise.due_time) : "No date"}`) };
+      const { answer, promises } = await call("/api/ask", { question: prompt, about: about && { [about.field]: about.id }, earlier });
+      reply = { prompt, about: about?.key, playable:true, summary: answer, lines: promises.map(promise => `${promise.customer_name} · ${promise.promise_text} · ${promise.due_at ? when(promise.due_at, promise.due_time) : "No date"}`) };
     } catch (error) {
-      reply = { prompt, summary: error.message };
+      reply = { prompt, about: about?.key, summary: error.message };
     }
     asking.current = false;setPending(false);
     if(reply.playable)voice.autoplay(reply,spoken,ticket);
@@ -961,13 +970,12 @@ function Workspace({ me, signedOut }) {
     } else go("#home");
   }
   const mood=voice.phase==="Listening"?"listening":voice.phase||pending?"thinking":voice.speaking?"speaking":/saved|done/i.test(message)?"saved":chatOpen && conversation.at(-1)?.summary.endsWith("?")?"curious":"idle";
-  return <Live.Provider value={{ me, saved, changed, dictate, ask, startUpdate, startAdd, language, setLanguage, voice,guide,setGuide,previewDate,setPreviewDate,finishSetup,plan,countPlan,first:firstVisit.current }}>
+  return <Live.Provider value={{ me, saved, changed, dictate, ask, askAbout, startUpdate, startAdd, language, setLanguage, voice,guide,setGuide,previewDate,setPreviewDate,finishSetup,plan,countPlan,first:firstVisit.current }}>
     <aside className="live-sidebar" data-mood={mood}><span className="brand"><Elephant/>Orma</span><p>{me.email}</p>
       <nav aria-label="Main navigation">{navigation.map(([key, label, Icon]) => {
         const selected = key === name || (key==="account" && ["business","memory"].includes(name)) || (key === "customers" && ["customer","add"].includes(name));
         return <button key={key} aria-current={selected ? "page" : undefined} onClick={() => go("#" + key)}>{selected && <motion.span layoutId="navigation-selection" className="nav-selection"/>}<Icon/><span>{label}</span></button>;
       })}</nav>
-      {["customer","customers","deals"].includes(name) && <button className="primary" onClick={() => go("#new")}>New update<Plus/></button>}
     </aside>
     <main className="workspace live-work"><div key={place} className="content">
       {name==="business" && firstVisit.current && <button className="plain" onClick={finishSetup}>Skip for now <ArrowRight/></button>}
@@ -976,7 +984,7 @@ function Workspace({ me, signedOut }) {
       {saved ? <Page key={place + (adding?.text ?? "")} id={id} part={name === "deals" ? id : part} start={name === "add" ? adding : update}/> : <p role="status">{message ? <button className="outline" onClick={load}>Try again</button> : "Loading…"}</p>}
     </div></main>
     {!chatOpen && voice.indicator}
-    <OrmaChat voice={voice} mood={mood} busy={pending} open={chatOpen} setOpen={setChatOpen} conversation={conversation} ask={(text, spoken) => startAdd(text) || ask(text, spoken)} question={question} setQuestion={setQuestion} dictate={dictate}
+    <OrmaChat voice={voice} mood={mood} busy={pending} rows={chatRows} about={about} askAll={() => setChosen({})} open={chatOpen} setOpen={open => { setChatOpen(open); if (open) setChosen(null); }} conversation={conversation} ask={(text, spoken) => startAdd(text) || ask(text, spoken)} question={question} setQuestion={setQuestion} dictate={dictate}
       />
     <Feedback message={message} clear={setMessage}/>
   </Live.Provider>;

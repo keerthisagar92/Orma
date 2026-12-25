@@ -7,7 +7,7 @@ import { checkLinks, checkScope, linkRules, requestRules, scopeRules, scopeState
 import { createAuth, noticeVersion } from './auth.js';
 import { writeDigest } from './digest.js';
 import { maskDetails } from '../public/mask.js';
-import { matchCustomers } from './deals.js';
+import { narrowTo, matchCustomers } from './deals.js';
 import { answerLanguage, correctedPhrases, englishName, findCorrections, findHabits, findLessons, isUnchanged, learningWords, nameStem, phraseKey, speechLanguage } from './lessons.js';
 import { createPlanner, hideName, OwnerChoice } from './planner.js';
 import { checkReply, replyRules, replySchema } from './replies.js';
@@ -612,6 +612,8 @@ const askRules = [
   'Small talk only, such as a greeting, “how are you?”, thanks, or goodbye: reply warmly in one short sentence, with no refs and no saved facts. If asked who you are or what you can do: you are Orma, and you answer questions about the promises, deals and customers they saved.',
   'Everything else, including general knowledge, advice, sums, and writing: use only the saved data. If a message mixes small talk with a question, this rule covers the question. When the question names a customer, use only that customer’s data.',
   'Write the answer in answer_language, in at most three short, plain sentences. No lists and no refs in the answer, because the app shows each promise you used under it.',
+  'asked_about: the customer, deal or promise the owner has open. “this”, “it”, “they” and questions that name nothing mean the most exact one given there. The data holds only that customer. If the question is about someone else, or everyone, say this chat is only about that customer and that “Ask about everything” below the chat opens it to all, with no refs.',
+  'earlier: the last questions and answers in this chat. Use them only to understand what the new question refers to, such as “that one” or “and the other?”. Take every fact from the saved data, never from earlier.',
   'refs: every saved promise your answer is about, and no others. Go through all of them one by one before answering, so none is missed and any count is right.',
   'who: “owner” means the person asking, so call them “you”. “customer” means the person or company in customer.',
   'deals: each deal, what it is worth if known, its status and why. Use these for questions about where things stand. Never guess that a deal is won or lost.',
@@ -652,7 +654,7 @@ async function draftReply({ question, replies, answers, business }) {
 
 const finishedWords = { kept: 'done', closed: 'cancelled' };
 
-async function answer(question, { promises, deals, customers, business, answers, changes }) {
+async function answer(question, { promises, deals, customers, business, answers, changes, about }, earlier) {
   const now = new Date();
   const dayOf = date => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(date);
   const words = date => new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', dateStyle: 'full' }).format(date);
@@ -688,7 +690,7 @@ async function answer(question, { promises, deals, customers, business, answers,
   const result = await openai('responses', JSON.stringify({
     model: readerModel,
     instructions: askRules,
-    input: `Now in India: ${words(now)}, ${now.toLocaleTimeString('en-GB', { timeZone: 'Asia/Kolkata', timeStyle: 'short' })}. This week ends on ${words(sunday)}.\n\nQuestion: ${question}\n\nanswer_language: ${answerLanguage(question)}\n\nsaved_promises: ${JSON.stringify(facts)}\n\n${JSON.stringify(more)}`,
+    input: `Now in India: ${words(now)}, ${now.toLocaleTimeString('en-GB', { timeZone: 'Asia/Kolkata', timeStyle: 'short' })}. This week ends on ${words(sunday)}.\n\n${about ? `asked_about: ${JSON.stringify(about)}\n\n` : ''}${earlier.length ? `earlier: ${JSON.stringify(earlier)}\n\n` : ''}Question: ${question}\n\nanswer_language: ${answerLanguage(question)}\n\nsaved_promises: ${JSON.stringify(facts)}\n\n${JSON.stringify(more)}`,
     text: { format: { type: 'json_schema', name: 'orma_answer', strict: true, schema: {
       type: 'object',
       additionalProperties: false,
@@ -1172,12 +1174,15 @@ const server = createServer(async (request, response) => {
     }
     if (request.method === 'POST' && request.url === '/api/ask') {
       const user = await signedIn(request);
-      const body = await readJsonBody(request, 5_000);
+      const body = await readJsonBody(request, 20_000);
       const question = typeof body?.question === 'string' ? maskDetails(body.question.trim()) : '';
       if (!question || question.length > 500) throw new HttpError(400, 'Ask a question of up to 500 characters.');
-      const saved = await planner.overview(user.id);
+      const earlier = readList(body.earlier, item => ({ question: short(item?.question, 500), answer: short(item?.answer, 700) })).filter(item => item.question && item.answer).slice(-3);
+      const all = await planner.overview(user.id);
+      const saved = body.about ? narrowTo(all, body.about) : all;
+      if (!saved) throw new HttpError(404, 'What you asked about no longer exists. Open it again.');
       await spendAi(user);
-      const answered = await answer(question, saved);
+      const answered = await answer(question, saved, earlier);
       track(user.id, 'asked question', { promises_used: answered.promises.length });
       return reply(response, 200, answered);
     }
