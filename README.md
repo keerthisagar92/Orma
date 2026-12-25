@@ -1,6 +1,6 @@
 # Orma
 
-Small business owners lose work when details, promises and follow-ups slip from memory. Orma finds who promised what in a message or voice note, reminds the owner when it is due, and drafts the follow-up. The owner checks everything before it is saved, and sends every message themselves.
+Small business owners lose work when details, promises and follow-ups slip from memory. Orma finds who promised what in a message or voice note, keeps each customer and deal up to date, reminds the owner when it is due, and drafts the follow-up. The owner checks everything before it is saved, and sends every message themselves.
 
 This is a student project in testing. Please use made-up messages only.
 
@@ -8,13 +8,18 @@ This is a student project in testing. Please use made-up messages only.
 
 - Reads pasted, typed or spoken updates in English, Hindi, Kannada, Malayalam, Tamil and Telugu.
 - Saves each promise with who will do it, the date, time and amount.
+- Keeps a page for each customer: person, company, deals, history, and details such as preferences, who decides, open questions, important dates and how to reach them. The owner confirms each one.
+- Works out each deal's status (talking, waiting for customer, needs you, in progress, closed) with fixed rules, and shows why. Silence never closes a deal.
 - Plans the next step when a promise is due, and drafts a follow-up.
-- Answers questions about the owner's saved promises, typed or spoken.
+- Remembers which promises each customer kept, moved or cancelled, and sets the tone of the follow-up to match.
+- Learns from the owner's corrections: the same change made twice, in any of the six languages, is used next time.
+- Suggests names in English letters, and keeps promises and details in the language they were said in.
+- Answers questions, typed or spoken, using only what the owner saved. It replies to greetings, but not to general questions.
 
 ## Folders
 
-- `src/` – the server: `server.js` (pages, routes and AI reading), `planner.js` (database, reminders and next steps), `auth.js` (Google sign-in).
-- `public/` – the page people see. `mask.js` hides phone numbers and emails, and the server uses it too.
+- `src/` – the server: `server.js` (pages, routes and AI reading), `planner.js` (database, reminders and next steps), `deals.js` (deal statuses and customer matching), `auth.js` (Google sign-in), `lessons.js` (learning from corrections).
+- `public/` – the page people see. `app.js` draws each page from the parts in `ui.js`. `mask.js` hides phone numbers and emails, and the server uses it too.
 - `test/` – automatic tests.
 
 ## Run it

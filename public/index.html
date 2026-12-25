@@ -8,13 +8,14 @@
   <script src="/app.js" type="module"></script>
 </head>
 <body>
-  <main>
-    <header><p class="brand">Orma</p><h1>Keep the promises made in customer chats</h1></header>
-    <output id="page-status" aria-live="polite">Loading…</output>
+  <output id="page-status" aria-live="polite">Loading…</output>
+  <div class="narrow">
 
     <section id="signed-out" hidden>
-      <h2>Sign in</h2>
-      <p>Orma finds who promised what, and helps you follow up when it is due. This is a student project, open to invited testers.</p>
+      <p class="brand">Orma</p>
+      <h1>Pick up where you left off.</h1>
+      <p>Tell Orma what you agreed with a customer. It remembers who promised what, keeps your deals up to date and tells you what needs you today.</p>
+      <p>This is a student project, open to invited testers.</p>
       <p><strong>Please try it with made-up messages only.</strong></p>
       <a id="sign-in" class="button" href="/auth/google">Continue with Google</a>
     </section>
@@ -22,11 +23,12 @@
     <section id="notice" hidden>
       <h2>Before you start</h2>
       <ul>
-        <li><strong>What Orma saves:</strong> your email and Google account ID, and for each promise a short description, job name, date, amount, language, how certain it is, who will do it, where it came from, and any follow-up Orma drafts. It does not save the message you paste.</li>
-        <li><strong>Who reads your text:</strong> OpenAI’s AI finds the promises. When you ask a question or a promise is due, it also reads your saved promises. OpenAI may keep the text for up to 30 days to check for misuse.</li>
+        <li><strong>What Orma saves:</strong> your email and Google account ID, and for each customer their name, company, deals and promises: what was promised, by whom, the date, amount, language, how certain it is, where it came from, and any follow-up Orma drafts. It also saves the customer details you confirm, such as preferences, who decides, questions, important dates and how to reach them, each with the few words it came from. It does not save the rest of the message you paste.</li>
+        <li><strong>What Orma remembers:</strong> which promises each customer kept, moved or cancelled, and the changes you make to Orma’s suggestions, so it reads your next messages better. Only you can see this, and you can make it forget what it learned.</li>
+        <li><strong>Who reads your text:</strong> OpenAI’s AI finds the names, promises, deals and details. When you add an update, ask a question or a promise is due, it also reads what you saved. OpenAI may keep the text for up to 30 days to check for misuse.</li>
         <li><strong>If you record a voice note or question:</strong> use made-up details. Sarvam AI turns it into text, and may keep recordings and use them to improve its AI. Orma does not keep the recording, and cannot hide spoken details first.</li>
-        <li><strong>What Orma hides first:</strong> phone numbers, emails and other long numbers in your text. It cannot find names, so please remove them before you paste. Orma reads the text as soon as you paste or record.</li>
-        <li><strong>Never paste:</strong> health, bank, ID or children’s details.</li>
+        <li><strong>What Orma hides first:</strong> phone numbers, emails and other long numbers in your text. It does not hide names. While Orma is being tested, please use made-up names and messages. Orma reads the text as soon as you paste or record.</li>
+        <li><strong>Never paste:</strong> health, religion, bank, ID or children’s details.</li>
         <li><strong>Where it is kept:</strong> our database is on Supabase and the app runs on Railway. We count actions, such as “promise saved”, with PostHog, without any of your text.</li>
         <li><strong>How long:</strong> until you delete it, or 31 January 2027 at the latest.</li>
         <li><strong>Questions or requests:</strong> <a id="contact"></a></li>
@@ -36,17 +38,64 @@
       <output id="agree-result" aria-live="polite"></output>
     </section>
 
-    <div id="app" hidden>
-      <section aria-labelledby="planner-heading">
-        <h2 id="planner-heading">Due now</h2>
-        <output id="planner-result" aria-live="polite"></output>
+  </div>
+
+  <div id="app" hidden>
+    <aside>
+      <p class="brand">Orma</p>
+      <a class="button tell" href="#new">Tell Orma</a>
+      <nav aria-label="Main">
+        <a href="#home"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z"/></svg>Home</a>
+        <a href="#deals"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4H5v17h14V4h-4M9 2.5h6v4H9zM8.5 11.5h7M8.5 15.5h5"/></svg>Deals</a>
+        <a href="#customers"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8M2 21v-1.5A4.5 4.5 0 0 1 6.500 15h5a4.500 4.500 0 0 1 4.500 4.500V21M16 3.200a4 4 0 0 1 0 7.600M22 21v-1.500a4.500 4.500 0 0 0-3.500-4.400"/></svg>Customers</a>
+        <a href="#memory"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a6 6 0 0 0-4 10.500V17h8v-3.500A6 6 0 0 0 12 3M9.500 21h5"/></svg>Memory</a>
+        <a href="#ask"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a8.500 8.500 0 0 1-12.300 7.600L3 21l1.500-5.500A8.500 8.500 0 1 1 21 12z"/></svg>Ask Orma</a>
+      </nav>
+      <a class="account" href="#account">Account</a>
+    </aside>
+
+    <main>
+      <section data-view="home" hidden>
+        <p id="today" class="hint"></p>
+        <h1 tabindex="-1">What needs you today</h1>
+        <div id="counts" class="counts"></div>
+        <div class="columns">
+          <div><h2>Do this now</h2><div id="home-now" aria-live="polite"></div></div>
+          <div class="remembered"><h2>Remembered details</h2><div id="home-details"></div></div>
+        </div>
       </section>
 
-      <section aria-labelledby="ask-heading">
-        <h2 id="ask-heading">Ask Orma</h2>
+      <section data-view="deals" hidden>
+        <h1 tabindex="-1">Deals</h1>
+        <p class="hint">Orma works out each status from your updates. Open a deal to see why, or to change it.</p>
+        <div id="deal-filters" class="filters" role="group" aria-label="Show deals"></div>
+        <div id="deal-list" class="rows"></div>
+      </section>
+
+      <section data-view="customers" hidden>
+        <h1 tabindex="-1">Customers</h1>
+        <label for="customer-search">Search</label>
+        <input id="customer-search" type="search" autocomplete="off">
+        <div id="customer-list" class="rows"></div>
+      </section>
+
+      <section data-view="customer" hidden>
+        <a class="back" href="#customers">Back to customers</a>
+        <div id="customer-page"></div>
+      </section>
+
+      <section data-view="memory" hidden>
+        <h1 tabindex="-1">Memory</h1>
+        <p class="hint">When you correct the same thing twice, Orma remembers it and uses it next time. It shows you each time it does.</p>
+        <div id="lessons" class="card" aria-live="polite"></div>
+        <p class="hint">What Orma knows about each customer is on that customer’s page.</p>
+      </section>
+
+      <section data-view="ask" hidden>
+        <h1 tabindex="-1">Ask Orma</h1>
         <form id="ask-form">
           <label for="question">Your question</label>
-          <p id="question-hint" class="hint">Answers come only from your saved promises. Ask in any language, such as “What is due this week?”</p>
+          <p id="question-hint" class="hint">Answers come only from what you saved. Ask in any language, such as “What is due this week?” or “Where does Meera’s kitchen stand?”</p>
           <input id="question" type="text" maxlength="500" autocomplete="off" aria-describedby="question-hint">
           <button id="ask" type="submit">Ask</button>
           <button id="ask-voice" class="secondary" type="button" hidden>Ask by voice</button>
@@ -55,39 +104,25 @@
         <output id="ask-result" aria-live="polite"></output>
       </section>
 
-      <section aria-labelledby="reader-heading">
-        <h2 id="reader-heading">Add an update</h2>
-        <details>
+      <section data-view="new" hidden>
+        <h1 tabindex="-1">Tell Orma what happened</h1>
+        <details id="examples">
           <summary>Try a made-up example</summary>
           <label for="example">Example</label>
           <select id="example">
             <option value="">Choose an example</option>
-            <option data-speaker="owner">I’ll send the first design by Friday. The customer will send the room measurements by Wednesday.</option>
-            <option data-speaker="customer">Price is a bit high, my partner decides, and does it include installation? Maybe I’ll confirm by Friday.</option>
-            <option data-speaker="owner">I promised the samples by 5 Jan. Customer will send the colour choices by 3 Jan.</option>
-            <option data-speaker="customer">I’ll pay the ₹5,000 advance on Friday. Can you start on the 5th?</option>
+            <option data-speaker="owner">Spoke to Meera Nair about her kitchen and wardrobes for ₹2,50,000. I’ll send the first design by Friday. She’ll send the room measurements by Wednesday. She likes a matte finish.</option>
+            <option data-speaker="customer" data-person="Meera Nair">Price is a bit high, my partner decides, and does it include installation? Maybe I’ll confirm by Friday.</option>
+            <option data-speaker="customer" data-person="Meera Nair">Yes, let’s go ahead with the kitchen. I’ll pay the ₹25,000 advance on Friday.</option>
+            <option data-speaker="owner">Arun from Lotus Cafe wants a new signboard before the opening on 20 January 2027. I promised the samples by 5 January. He’ll choose the colours by 8 January. Call him only after 6 pm.</option>
           </select>
         </details>
-        <label for="job">Job name (not the customer’s name)</label>
-        <input id="job" type="text" maxlength="60" list="jobs" autocomplete="off" placeholder="Kitchen job">
-        <datalist id="jobs"></datalist>
-        <label for="source">Where did this come from?</label>
-        <select id="source">
-          <option value="whatsapp">WhatsApp</option>
-          <option value="email">Email</option>
-          <option value="call">Phone call</option>
-          <option value="in_person">In person</option>
-        </select>
-        <label for="speaker">Who wrote this?</label>
-        <select id="speaker">
-          <option value="customer">My customer</option>
-          <option value="owner">Me, in my own words</option>
-          <option value="both">Both of us (a chat)</option>
-        </select>
         <label for="update">Message, or what was agreed</label>
-        <p id="update-hint" class="hint">Paste the message, or say or type what was agreed. Leave out names. Orma reads it straight away.</p>
+        <p id="update-hint" class="hint">Paste the message, or say or type what was agreed. Orma reads it straight away, and you check everything before it is saved.</p>
         <textarea id="update" rows="6" maxlength="6000" aria-describedby="update-hint"></textarea>
         <div id="voice" hidden>
+          <button id="record" class="secondary" type="button">Record a voice note</button>
+          <output id="voice-result" aria-live="polite"></output>
           <label for="language">Language for voice notes</label>
           <select id="language">
             <option value="">Detect automatically</option>
@@ -99,27 +134,43 @@
             <option value="te-IN">తెలుగు (Telugu)</option>
           </select>
           <p class="hint">Use made-up details in voice notes. Sarvam AI turns them into text, and may keep recordings and use them to improve its AI.</p>
-          <button id="record" class="secondary" type="button">Record a voice note</button>
-          <output id="voice-result" aria-live="polite"></output>
         </div>
-        <label class="check"><input id="is-sample" type="checkbox"> This is made up. Let me jump ahead to the due date.</label>
+        <div class="pair">
+          <div>
+            <label for="speaker">Who wrote this?</label>
+            <select id="speaker">
+              <option value="customer">My customer</option>
+              <option value="owner">Me, in my own words</option>
+              <option value="both">Both of us (a chat)</option>
+            </select>
+          </div>
+          <div>
+            <label for="source">Where did this come from?</label>
+            <select id="source">
+              <option value="whatsapp">WhatsApp</option>
+              <option value="email">Email</option>
+              <option value="call">Phone call</option>
+              <option value="in_person">In person</option>
+            </select>
+          </div>
+        </div>
+        <label for="customer">Who is it about?</label>
+        <select id="customer"><option value="">Let Orma work it out</option></select>
+        <label class="check"><input id="is-sample" type="checkbox"> This is made up. Let me jump ahead to the due dates.</label>
         <button id="read-update" type="button">Read what I typed</button>
         <output id="reader-result" aria-live="polite"></output>
+        <datalist id="deal-titles"></datalist>
       </section>
 
-      <section aria-labelledby="promises-heading">
-        <h2 id="promises-heading">Your promises</h2>
-        <div id="promises-result" aria-live="polite"></div>
-      </section>
-
-      <section aria-labelledby="account-heading">
-        <h2 id="account-heading">Your account</h2>
+      <section data-view="account" hidden>
+        <h1 tabindex="-1">Your account</h1>
         <p id="email"></p>
         <button id="sign-out" class="secondary" type="button">Sign out</button>
         <button id="delete-account" class="danger" type="button">Delete my account and data</button>
         <output id="account-result" aria-live="polite"></output>
       </section>
-    </div>
-  </main>
+    </main>
+  </div>
+  <output id="toast" aria-live="polite"></output>
 </body>
 </html>

@@ -1,0 +1,64 @@
+// Fixed rules for customers and deals. No AI here: the same facts always give the same status.
+const oneDay = 24 * 60 * 60 * 1000;
+const quietDays = 7;
+const tightDays = 2;
+
+const plain = text => (text ?? '').normalize('NFKC').replace(/\s+/g, ' ').trim().toLowerCase();
+const indiaDay = value => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date(value));
+
+// Finds the saved customer meant by a name and company. "Priya" and "Priya, Sunrise Interiors" are the
+// same customer when nothing else fits. Returns every match, so the caller can ask when there are two.
+export function matchCustomers(customers, { name, company }) {
+  const exact = customers.filter(saved => plain(saved.name) === plain(name) && plain(saved.company) === plain(company));
+  if (exact.length) return exact;
+  return customers.filter(saved => {
+    const shared = [[saved.name, name], [saved.company, company]].filter(([one, other]) => one && other);
+    return shared.length > 0 && shared.every(([one, other]) => plain(one) === plain(other));
+  });
+}
+
+export const isOpen = promise => ['open', 'due'].includes(promise.status);
+
+// promises and steps belong to this deal. details belong to its customer.
+export function dealStatus(deal, { promises, steps, details, now = new Date() }) {
+  if (deal.outcome === 'won') return { status: 'closed', why: 'You confirmed that everything is finished.' };
+  if (deal.outcome === 'lost') return { status: 'closed', why: 'You confirmed that they said no.' };
+
+  const open = promises.filter(isOpen);
+  let checking = null;
+  for (const promise of open.filter(item => item.status === 'due' || (item.due_at && new Date(item.due_at) <= now))) {
+    const step = steps.find(item => item.promise_id === promise.id);
+    if (promise.owed_by === 'owner') return { status: 'needs_you', why: `Your promise is due: “${promise.promise_text}”.` };
+    if (!step || step.sent_at || step.action === 'wait') {
+      checking ??= step?.sent_at ? 'You sent a follow-up. Orma will check again.' : `Orma is checking on “${promise.promise_text}”.`;
+      continue;
+    }
+    return { status: 'needs_you', why: step.message
+      ? `Their promise is due: “${promise.promise_text}”. A message is ready for you to review.`
+      : `“${promise.promise_text}” is due, and Orma needs your decision.` };
+  }
+  const question = details.find(detail => detail.kind === 'question' && detail.deal_id === deal.id && !detail.resolved_at);
+  if (question) return { status: 'needs_you', why: `They are waiting for your answer: “${question.text}”.` };
+  const quietFor = Math.floor((now - new Date(deal.last_activity)) / oneDay);
+  if (!open.length && quietFor >= quietDays) {
+    return { status: 'needs_you', why: `No news for ${quietFor} days and nothing is planned. Check in with them.` };
+  }
+  if (deal.outcome === 'accepted') return { status: 'in_progress', why: 'They said yes, and you confirmed it.' };
+  const theirs = open.find(promise => promise.owed_by === 'customer');
+  if (theirs) return { status: 'waiting', why: checking ?? `They still have to do this: “${theirs.promise_text}”.` };
+  return { status: 'talking', why: open.length ? 'You promised the next step. They have not said yes yet.' : 'Nothing is agreed yet.' };
+}
+
+export const nextPromise = promises => promises.filter(isOpen)
+  .sort((one, other) => (one.due_at ? +new Date(one.due_at) : Infinity) - (other.due_at ? +new Date(other.due_at) : Infinity))[0] ?? null;
+
+// Warns when a promise is due too close to a date that matters to the customer, or after it.
+export function dateWarnings(promises, details, now = new Date()) {
+  const dates = details.filter(detail => detail.kind === 'date' && detail.date && detail.date >= indiaDay(now));
+  return promises.filter(promise => isOpen(promise) && promise.due_at).flatMap(promise => dates.flatMap(detail => {
+    const gap = Math.round((Date.parse(detail.date) - Date.parse(indiaDay(promise.due_at))) / oneDay);
+    if (gap > tightDays) return [];
+    const words = gap < 0 ? 'after' : gap === 0 ? 'on the same day as' : `only ${gap} day${gap === 1 ? '' : 's'} before`;
+    return [`“${promise.promise_text}” is due ${words} “${detail.text}”.`];
+  }));
+}

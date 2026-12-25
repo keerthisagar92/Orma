@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { decideNextStep, parseDueDate } from '../src/planner.js';
 
-const promise = { promise_text: 'Send the colour choices', owed_by: 'customer', customer_label: 'Meera',
+const promise = { promise_text: 'Send the colour choices', owed_by: 'customer', deal_title: 'Kitchen',
   evidence: 'I will send the colour choices by 3 Jan', date_text: 'by 3 Jan', due_at: '2027-01-03T03:30:00Z', price_text: null };
 const ai = plan => async () => ({ output: [{ content: [{ type: 'output_text', text: JSON.stringify(plan) }] }] });
 
@@ -52,4 +52,14 @@ test('a stated time moves a customer’s check, but the owner is still reminded 
   assert.equal(at('17:00', 'owner'), '2027-01-01T03:30:00.000Z');
   assert.equal(at('08:00', 'owner'), '2027-01-01T02:30:00.000Z');
   assert.throws(() => at('25:00', 'customer'), /valid time/);
+});
+
+test('adds the customer’s name after the AI writes, and never sends it', async () => {
+  let sent = '';
+  const step = await decideNextStep({ ...promise, customer_name: 'Priya, Sunrise Interiors' }, false, async (path, body) => {
+    sent = body;
+    return ai({ action: 'follow_up', message: 'Hi {name}, any news on the colours?', reason: 'Due today.' })();
+  });
+  assert.equal(step.message, 'Hi Priya, any news on the colours?');
+  assert.doesNotMatch(sent, /Priya|Sunrise/);
 });

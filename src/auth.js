@@ -3,7 +3,7 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto';
 const hash = value => createHash('sha256').update(value).digest('base64url');
 const sessionDays = 30;
 
-export const noticeVersion = '2026-12-25-ask';
+export const noticeVersion = '2026-12-25-customers';
 
 export function readCookies(request) {
   return Object.fromEntries((request.headers.cookie ?? '').split(';').map(part => part.trim().split('=')));
