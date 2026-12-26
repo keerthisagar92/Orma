@@ -126,6 +126,9 @@ await fits();await page.locator('.filters button',{hasText:'Talking'}).click();a
 assert.equal(await page.getByRole('button',{name:'Board',exact:true}).getAttribute('aria-pressed'),'true','Board should stay chosen');
 await page.getByRole('button',{name:'List',exact:true}).click();await page.locator('.filters button',{hasText:'All'}).click();await page.waitForTimeout(400);
 assert.equal(await page.getByRole('button',{name:'List',exact:true}).getAttribute('aria-pressed'),'true','List should stay chosen');
+// A made-up promise can jump to its due date, so a tester sees the next step without waiting for the day.
+await nav('Customers');await page.getByText('Leela Roy').first().click();await click('Jump to due date');await see('Jumped ahead. Review the next step above.');
+assert.equal(await page.getByRole('button',{name:/^Jump /}).count(),0);await page.getByText('Why: You promised this for').first().waitFor();await fits();
 for(const name of ['Deals','Settings','Home']){await nav(name);await page.getByRole('heading',{level:1}).waitFor();await fits()}
 // After something is saved, Home offers an account. Leaving the demo clears it.
 await see('Use this with your own customers.');await page.locator('.demo-offer').getByRole('button',{name:'Create account'}).click();await page.getByRole('button',{name:/Continue with Google/}).waitFor();

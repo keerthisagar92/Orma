@@ -226,6 +226,7 @@ function PromiseCard({ promise }) {
     </section>}
     <div className="actions">
       {open && <Act label={`Mark as done: ${promise.promise_text}`} icon={<Check/>} run={() => markDone(promise.id, promise.promise_text)}>Done</Act>}
+      {open && promise.is_sample && promise.due_at && (!step || step.check_at) && <Act run={async () => { await call("/api/samples/jump", { promiseId: promise.id }); return "Jumped ahead. Review the next step above."; }}>{!step ? "Jump to due date" : step.sent_at ? "Jump 2 days (no reply)" : "Jump to next check"}</Act>}
       {open && toggle("move", "Move date")}
       {toggle("more", "More")}
     </div>
