@@ -104,3 +104,9 @@ test('a question about one customer, deal or promise carries only that customerâ
   assert.deepEqual(narrowTo(saved, { customerId: 'c2' }).about, { customer: 'Arun, Lotus' });
   for (const gone of [{}, { promiseId: 'x', customerId: 'c1' }, { dealId: 'x' }, { customerId: 'x' }]) assert.equal(narrowTo(saved, gone), null);
 });
+
+test('a deal with only a title says what to add', () => {
+  const why = (change, promises = []) => dealStatus({ ...deal, ...change }, { promises, steps: [], details: [], now }).why;
+  assert.equal(why({ value_text: null }), 'Nothing is agreed yet. Add a price or a promise.');
+  assert.equal(why({ value_text: 'â‚¹45,000' }), 'Nothing is agreed yet.');
+});

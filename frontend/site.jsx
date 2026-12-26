@@ -305,21 +305,14 @@ function Home() {
 
 const dealStatuses = Object.keys(statusNames);
 function DealBoard({ saved, filter }) {
-  const firstStatus = filter !== "all" ? filter : dealStatuses.find(status => saved.deals.some(deal => dealGroup(deal) === status)) ?? dealStatuses[0];
-  const [mobileStatus, setMobileStatus] = useState(firstStatus);
   const byStatus = status => saved.deals.filter(deal => dealGroup(deal) === status);
   const openDeal = deal => go(`#customer/${deal.customer_id}`);
   const statuses = filter === "all" ? dealStatuses : [filter];
   return <section className="deal-board" aria-label="Deals by status">
-    <div className="deal-board-tabs" role="tablist" aria-label="Deal status">
-      {dealStatuses.map(status => <button key={status} role="tab" aria-selected={mobileStatus === status} className={mobileStatus === status ? "active" : ""} onClick={() => setMobileStatus(status)}>
-        {statusNames[status]} <span>{byStatus(status).length}</span>
-      </button>)}
-    </div>
     <div className="deal-board-columns">
       {statuses.map(status => {
         const deals = byStatus(status);
-        return <section key={status} className={"deal-board-column" + (mobileStatus === status ? " selected" : "")} aria-labelledby={`deal-status-${status}`}>
+        return <section key={status} className={"deal-board-column" + (filter === "all" && !deals.length ? " empty" : "")} aria-labelledby={`deal-status-${status}`}>
           <header><h2 id={`deal-status-${status}`}>{statusNames[status]}</h2><span>{deals.length}</span></header>
           <div className="deal-board-cards">
             {deals.map(deal => {
@@ -341,9 +334,12 @@ function DealBoard({ saved, filter }) {
   </section>;
 }
 
+// Each status is its own page, so the chosen view is kept outside it.
+let dealView = "board";
 function Deals({ part }) {
   const { saved } = useContext(Live);
-  const [view, setView] = useState("board");
+  const [view, showView] = useState(dealView);
+  const setView = name => showView(dealView = name);
   const filter = Object.hasOwn(statusNames, part ?? "") ? part : "all";
   const matching = name => saved.deals.filter(deal => name === "all" || dealGroup(deal) === name);
   const rank = Object.keys(statusNames);
@@ -523,6 +519,8 @@ function DealCard({ deal }) {
   const { saved } = useContext(Live);
   const promises = saved.promises.filter(promise => promise.deal_id === deal.id);
   const finished = promises.filter(promise => !isOpen(promise));
+  // The same rule as the shared page: with no price and no promise, there is nothing to agree to or finish.
+  const started = deal.value_text || promises.length > 0 || deal.outcome === "accepted";
   const outcome = (label, value, message, ask) => <Act ask={ask} run={async () => { await call("/api/deals/outcome", { dealId: deal.id, outcome: value }); return message; }}>{label}</Act>;
   return <section className="deal"><div className="section-heading"><h2>{dealTitle(deal)}</h2><Pill deal={deal}/></div>
     {deal.value_text && <p>{priceLabel(deal.value_text, deal.value_amount)}</p>}<Hint>Why: {deal.why}</Hint>
@@ -531,8 +529,8 @@ function DealCard({ deal }) {
     {promises.filter(isOpen).map(promise => <PromiseCard key={promise.id} promise={promise}/>)}
     <details className="deal-menu"><summary>Update this deal</summary>
     <div className="actions">{deal.status === "closed" ? outcome("Reopen this deal", "open", "Reopened. The change is saved.") : <>
-      {deal.outcome === "accepted" ? outcome("They have not said yes", "open", "Change saved.") : outcome("They said yes", "accepted", "Saved. This deal is in progress.")}
-      {outcome("Finished", "won", "Saved. This deal is closed as won.")}
+      {started && (deal.outcome === "accepted" ? outcome("They have not said yes", "open", "Change saved.") : outcome("They said yes", "accepted", "Saved. This deal is in progress."))}
+      {started && outcome("Finished", "won", "Saved. This deal is closed as won.")}
       {outcome("They said no", "lost", "Saved. This deal is closed as lost.", "Close this deal as lost? Its open promises close too.")}</>}</div>
     <details><summary>Change title or price</summary><Fill label="Save" save={async read => { await call("/api/deals/save", { dealId: deal.id, title: read("title"), value: read("value"), amount: readAmount(read("amount")) }); return "Saved."; }}>
       <label>What they are buying<input name="title" maxLength={60} defaultValue={deal.title ?? ""}/></label>

@@ -109,9 +109,20 @@ const ask=page.locator('article').filter({hasText:'Does the quote include instal
 await click('New update');await page.getByText('Who, where from, and language').click();await page.getByLabel('Who is it about?').selectOption({label:'Arun Das, Willow House'});await page.getByLabel('Customer update').fill('Is installation included in the quote?');await click('Read this update');await click('Save');await saved();
 await click('Open the customer page');await see(/^Based on your reply to Meera Nair/);assert.equal(await page.getByLabel('Draft reply (not sent)').inputValue(),'Yes, installation is included.');
 await nav('Customers');await click('Add customer');await page.getByLabel('Name',{exact:true}).fill('Zoya');await page.getByLabel('Company (optional)').fill('Lotus Cafe');await page.getByLabel(/What are they buying/).fill('Signboard');await click('Save');
-await page.getByRole('heading',{name:'Signboard'}).waitFor();await page.getByText('Update this deal',{exact:true}).click();await page.getByText(/^Share a page with/).click();await see('Nothing to agree to yet.');await click('Create the link');await click('Preview shared page');
+await page.getByRole('heading',{name:'Signboard'}).waitFor();await see('Why: Nothing is agreed yet. Add a price or a promise.');await page.getByText('Update this deal',{exact:true}).click();
+// With no price and no promise there is nothing to say yes to or finish, but an enquiry can still end.
+await page.getByRole('button',{name:'They said no',exact:true}).waitFor();for(const name of ['They said yes','Finished'])assert.equal(await page.getByRole('button',{name,exact:true}).count(),0,name+' with nothing agreed');
+await page.getByText('Change title or price',{exact:true}).click();await page.getByLabel('Price of the whole deal').fill('45000');await click('Save');await page.getByRole('button',{name:'They said yes',exact:true}).waitFor();await page.getByRole('button',{name:'Finished',exact:true}).waitFor();
+await page.getByLabel('Price of the whole deal').fill('');await click('Save');await see('Add a price or a promise.');
+await page.getByText(/^Share a page with/).click();await see('Nothing to agree to yet.');await click('Create the link');await click('Preview shared page');
 await see('There is nothing to agree to yet.');assert.equal(await page.getByRole('button',{name:/Yes, go ahead|No, thank you/}).count(),0);await page.getByRole('button',{name:/^Back to/}).click();
 await nav('Customers');await click('Companies');assert.match(await page.locator('main').innerText(),/Lotus Cafe\s+1 contact /);
+// The board: one row of status buttons, text on the left, and the chosen view stays.
+await nav('Deals');await page.locator('.deal-board-card').first().waitFor();
+assert.equal(await page.locator('main button').filter({hasText:/^Needs you/}).filter({visible:true}).count(),1,'one Needs you button');
+for(const gap of await page.locator('.deal-board-card').filter({visible:true}).evaluateAll(cards=>cards.map(card=>card.querySelector('strong').getBoundingClientRect().left-card.getBoundingClientRect().left)))assert.ok(gap<20,'card text starts '+gap+' px in');
+await fits();await page.getByRole('button',{name:'List',exact:true}).click();await page.locator('.filters button',{hasText:'Talking'}).click();await page.waitForTimeout(400);
+assert.equal(await page.getByRole('button',{name:'List',exact:true}).getAttribute('aria-pressed'),'true','List should stay chosen');
 for(const name of ['Deals','Settings','Home']){await nav(name);await page.getByRole('heading',{level:1}).waitFor();await fits()}
 // After something is saved, Home offers an account. Leaving the demo clears it.
 await see('Use this with your own customers.');await page.locator('.demo-offer').getByRole('button',{name:'Create account'}).click();await page.getByRole('button',{name:/Continue with Google/}).waitFor();

@@ -70,7 +70,8 @@ export function dealStatus(deal, { promises, steps, details, messages = [], now 
   if (deal.outcome === 'accepted') return { status: 'in_progress', why: 'They said yes, and you confirmed it.' };
   const theirs = open.find(promise => promise.owed_by === 'customer' && !isOpen({ status: promise.after_status }));
   if (theirs) return { status: 'waiting', why: checking ?? `They still have to do this: “${theirs.promise_text}”.` };
-  return { status: 'talking', why: open.length ? 'You promised the next step. They have not said yes yet.' : 'Nothing is agreed yet.' };
+  return { status: 'talking', why: open.length ? 'You promised the next step. They have not said yes yet.'
+    : promises.length || deal.value_text ? 'Nothing is agreed yet.' : 'Nothing is agreed yet. Add a price or a promise.' };
 }
 
 export const nextPromise = promises => promises.filter(isOpen)
