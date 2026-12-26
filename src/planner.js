@@ -745,7 +745,7 @@ export async function createPlanner(databaseUrl, openai, { perPerson, perDay, sp
     let step = await decideNextStep(before, recheck, async (...request) => {
       askedAi = true;
       if (await spendAi(userId)) throw new LimitReached('Daily AI limit reached');
-      return openai(...request);
+      return openai(...request, { userId, task: 'draft follow-up' });
     }, now);
     const saved = await asUser(userId, async client => {
       const promise = (await client.query(`${findPromise} FOR UPDATE OF p`, [promiseId])).rows[0];

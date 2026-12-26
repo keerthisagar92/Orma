@@ -53,7 +53,7 @@ The AI reads, suggests and drafts. It cannot save, close a deal or send anything
 | Reading, planning and answers | OpenAI `gpt-6-luna` through the Responses API, with a fixed JSON format and `store: false` | Code can check every field |
 | Voice | Sarvam AI `saaras:v4` for listening and `bulbul:v4-flash` for speaking | Speech in Indian languages |
 | Sign-in | Google sign-in with PKCE | No passwords to keep |
-| Usage counts | PostHog | Counts actions, never message text. Demo visits send `started demo` and `used demo` with an `action` |
+| Usage counts | PostHog | Counts actions, never message text. Each AI call sends `used AI` with its `task` and token counts. Demo visits send `started demo` and `used demo` with an `action` |
 | Hosting | Railway | Runs the server and its reminders all the time |
 
 ## How it differs from an AI-native or agentic CRM

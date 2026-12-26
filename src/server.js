@@ -10,6 +10,7 @@ import { maskDetails } from '../public/mask.js';
 import { narrowTo, matchCustomers } from './deals.js';
 import { answerLanguage, correctedPhrases, englishName, findCorrections, findHabits, findLessons, isUnchanged, learningWords, nameStem, phraseKey, speechLanguage } from './lessons.js';
 import { createPlanner, hideName, OwnerChoice } from './planner.js';
+import { tokenCounts } from './tokens.js';
 import { checkReply, replyRules, replySchema } from './replies.js';
 
 const env = name => process.env[name]?.trim() ?? '';
@@ -123,7 +124,8 @@ function trackFailure(request, status) {
   if (task && reason && request.userId) track(request.userId, 'AI failed', { task, reason });
 }
 
-async function openai(path, body, contentType) {
+// userId and task are only for counting tokens.
+async function openai(path, body, contentType, { userId, task }) {
   const headers = { Authorization: `Bearer ${apiKey}` };
   if (contentType) headers['Content-Type'] = contentType;
   let upstream;
@@ -148,7 +150,10 @@ async function openai(path, body, contentType) {
       : `OpenAI returned HTTP ${upstream.status}${errorCode ? ` (${errorCode})` : ''}. Check the service logs and API account.`;
     throw new HttpError(502, message);
   }
-  return upstream.json();
+  const result = await upstream.json();
+  const tokens = tokenCounts(result.usage);
+  if (tokens) track(userId, 'used AI', { task, ...tokens });
+  return result;
 }
 
 const voiceLanguages = ['en-IN', 'hi-IN', 'kn-IN', 'ml-IN', 'ta-IN', 'te-IN'];
@@ -634,7 +639,7 @@ const askRules = [
 ].join(' ');
 
 // Suggests a reply to a customer's question from the owner's earlier replies, saved answers and business profile.
-async function draftReply({ question, replies, answers, business }) {
+async function draftReply(userId, { question, replies, answers, business }) {
   const said = [...replies.map(item => ({ ...item, isReply: true })), ...answers].map((item, index) => ({
     ref: `S${index + 1}`, id: item.id, isReply: Boolean(item.isReply), question: item.question, answer: item.isReply ? hideName(item.answer, item.name, item.company) : item.answer,
   }));
@@ -645,7 +650,7 @@ async function draftReply({ question, replies, answers, business }) {
     text: { format: { type: 'json_schema', name: 'orma_reply', strict: true, schema: replySchema([...said.map(item => item.ref), 'B']) } },
     max_output_tokens: 3000,
     store: false,
-  }), 'application/json');
+  }), 'application/json', { userId, task: 'draft reply' });
   let plan;
   try {
     plan = JSON.parse((result.output ?? []).flatMap(item => item.content ?? []).filter(part => part.type === 'output_text').map(part => part.text).join(''));
@@ -657,7 +662,7 @@ async function draftReply({ question, replies, answers, business }) {
 
 const finishedWords = { kept: 'done', closed: 'cancelled' };
 
-async function answer(question, { promises, deals, customers, business, answers, changes, about }, earlier) {
+async function answer(userId, question, { promises, deals, customers, business, answers, changes, about }, earlier) {
   const now = new Date();
   const dayOf = date => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(date);
   const words = date => new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', dateStyle: 'full' }).format(date);
@@ -705,7 +710,7 @@ async function answer(question, { promises, deals, customers, business, answers,
     } } },
     max_output_tokens: 6000,
     store: false,
-  }), 'application/json');
+  }), 'application/json', { userId, task: 'answer question' });
   try {
     const parsed = JSON.parse((result.output ?? []).flatMap(item => item.content ?? [])
       .filter(part => part.type === 'output_text').map(part => part.text).join(''));
@@ -953,7 +958,7 @@ const server = createServer(async (request, response) => {
         text: { format: { type: 'json_schema', name: 'orma_reader_result', strict: true, schema: readerFormat(saved.map(item => item.ref), leftOut.map(item => item.ref)) } },
         max_output_tokens: 8000,
         store: false,
-      }), 'application/json');
+      }), 'application/json', { userId: user.id, task: 'read update' });
       const text = (result.output ?? []).flatMap(item => item.content ?? [])
         .filter(part => part.type === 'output_text').map(part => part.text).join('');
       let parsed;
@@ -1141,7 +1146,7 @@ const server = createServer(async (request, response) => {
       // Nothing to learn from yet, so no AI is asked.
       if (!context.replies.length && !context.answers.length) return reply(response, 200, { status: 'none' });
       await spendAi(user);
-      const draft = await draftReply(context);
+      const draft = await draftReply(user.id, context);
       await planner.saveDraft(user.id, detailId, draft);
       track(user.id, 'drafted reply', { status: draft.status });
       return reply(response, 200, draft);
@@ -1190,7 +1195,7 @@ const server = createServer(async (request, response) => {
       const saved = body.about ? narrowTo(all, body.about) : all;
       if (!saved) throw new HttpError(404, 'What you asked about no longer exists. Open it again.');
       await spendAi(user);
-      const answered = await answer(question, saved, earlier);
+      const answered = await answer(user.id, question, saved, earlier);
       track(user.id, 'asked question', { promises_used: answered.promises.length });
       return reply(response, 200, answered);
     }
