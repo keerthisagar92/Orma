@@ -73,6 +73,17 @@ await page.locator('.review [name="p0.text"]').last().fill('Send the drawings');
 await tell('Meera asked for a quote by Friday, please draft a reply.');await see('They asked: Send a quote');await see(/can’t draft a reply/);
 await page.getByLabel('Yes, I will').check();assert.equal(await page.getByLabel('What',{exact:true}).inputValue(),'Send a quote');assert.ok(await page.getByLabel('Due date',{exact:true}).inputValue());await click('Save');await saved();
 await tell('Rohan visited the showroom');await see(/fixed rules/);
+// Pasted words are a customer's message, even when they end in a question mark. The name says if they are new.
+const paste=(box,text)=>box.evaluate((el,words)=>{el.focus();const data=new DataTransfer();data.setData('text',words);if(el.dispatchEvent(new ClipboardEvent('paste',{clipboardData:data,bubbles:true,cancelable:true})))document.execCommand('insertText',false,words.replace(/\n/g,' '))},text);
+await nav('Home');const line=page.getByLabel('Update or question');await line.fill('What is due today?');await page.getByRole('button',{name:'Ask question'}).waitFor();await line.fill('');
+await paste(line,'Do you do full home interiors?');await click('Review update');await see('Who is this about?');
+await page.getByLabel('Person',{exact:true}).fill('Kavya');await see('New customer: Kavya');await page.getByLabel('Company (optional)').fill('Lotus Cafe');await see('New customer: Kavya, Lotus Cafe');
+await page.getByLabel('Company (optional)').fill('');await page.getByLabel('Person',{exact:true}).fill('meera nair');await see('Saved customer: Meera Nair, Willow House');await fits();
+// The chat answers questions, so a pasted message is offered as an update. Typing one is not.
+const typed=page.getByLabel('Your question'),offer=chat.getByRole('button',{name:'Save this as an update'});
+await click('Ask Orma');await typed.fill('What is due?');assert.equal(await offer.count(),0);await typed.fill('');
+await paste(typed,'Hi, this is Meera.\nThe price feels a bit high.');await offer.waitFor();await fits();await offer.click();
+await see('Saved customer: Meera Nair, Willow House');await chat.waitFor({state:'detached'});assert.match(await page.getByLabel('Customer update').inputValue(),/Meera\.\nThe price/);await fits();
 // A follow-up is drafted and waits for the owner, and one tap moves the date.
 await nav('Customers');await page.locator('.row').filter({hasText:'Meera Nair'}).first().click();
 const wait=page.locator('.promise').filter({has:page.getByRole('heading',{name:'Send measurements'})});

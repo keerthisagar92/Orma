@@ -22,7 +22,7 @@ export function Composer({dictate,submit,recording=false,placeholder="Share an u
   }
   return <form className="composer" onSubmit={e=>{e.preventDefault();if(value&&!recording){submit(value,question,spoken.current);spoken.current=false;edit("")}}}>
     <div className="compose-line">
-      <input ref={input} aria-label="Update or question" readOnly={recording} placeholder={placeholder} value={text} onChange={e=>{spoken.current=false;edit(e.target.value)}}/>
+      <input ref={input} aria-label="Update or question" readOnly={recording} placeholder={placeholder} value={text} onPaste={()=>{if(!value) setChoice("update")}} onChange={e=>{spoken.current=false;edit(e.target.value)}}/>
       {dictate && <button type="button" title="Dictate" aria-label="Dictate" onClick={()=>dictate(words=>{spoken.current=true;edit([value,words].filter(Boolean).join(" "))})}><Mic/></button>}
       {value && !recording && <button type="submit" className="primary" aria-label={question?"Ask question":"Review update"} title={question?"Ask question":"Review update"}><ArrowRight/></button>}
     </div>
@@ -110,8 +110,9 @@ function PromiseExample(){
 import {industries} from "./industries.mjs";
 const money = (n) => n ? "₹" + Number(n).toLocaleString("en-IN") : "Price pending";
 const date = (d) => (/* @__PURE__ */ new Date(d + "T12:00")).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
-export function OrmaChat({open,setOpen,conversation,ask,question,setQuestion,dictate,rows,about,subjects=[],choose,voice,busy=false,mood=""}) {
+export function OrmaChat({open,setOpen,conversation,ask,question,setQuestion,dictate,rows,about,subjects=[],choose,saveUpdate,voice,busy=false,mood=""}) {
   const spoken=React.useRef(false);
+  const [pasted,setPasted]=state("");
   const trigger=React.useRef(null);
   const input=React.useRef(null);
   const log=React.useRef(null);
@@ -151,8 +152,13 @@ export function OrmaChat({open,setOpen,conversation,ask,question,setQuestion,dic
       {!!subjects.length && <label className="chat-about"><span>About</span><select aria-label="About" value={about?.key??""} disabled={busy} onChange={e=>choose(subjects.find(item=>item.key===e.target.value)?.target??{})}>
         <option value="">Everything</option>{subjects.map(item=><option key={item.key} value={item.key}>{item.label}</option>)}</select></label>}
       {voice?.indicator}
-      <form onSubmit={e=>{e.preventDefault();if(!busy&&!voice?.phase){ask(question,spoken.current);spoken.current=false}input.current.focus()}}>
-        <input ref={input} aria-label="Your question" placeholder="Ask a question…" value={question} readOnly={!!voice?.phase} disabled={busy} onChange={e=>{spoken.current=false;setQuestion(e.target.value)}} required/>
+      {pasted && question.trim() && <p className="chat-save"><button type="button" className="outline" disabled={busy} onClick={()=>{
+        // The one-line box drops line breaks, so the pasted text is used unless it was changed.
+        const same=text=>text.replace(/\s+/g,"");
+        setPasted("");setQuestion("");saveUpdate(same(pasted)===same(question)?pasted:question);
+      }}>Save this as an update<ArrowRight/></button></p>}
+      <form onSubmit={e=>{e.preventDefault();if(!busy&&!voice?.phase){ask(question,spoken.current);spoken.current=false;setPasted("")}input.current.focus()}}>
+        <input ref={input} aria-label="Your question" placeholder="Ask a question…" value={question} readOnly={!!voice?.phase} disabled={busy} onPaste={e=>{if(!question.trim()) setPasted(e.clipboardData.getData("text"))}} onChange={e=>{spoken.current=false;if(!e.target.value) setPasted("");setQuestion(e.target.value)}} required/>
         {dictate && <button disabled={busy} type="button" aria-label="Dictate question" title="Dictate" onClick={()=>dictate(words=>{spoken.current=true;setQuestion(words)})}><Mic/></button>}
         <button type="submit" aria-label="Send question" title="Send" disabled={busy||!!voice?.phase||!question.trim()}><Send/></button>
       </form>

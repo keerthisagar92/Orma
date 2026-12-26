@@ -838,6 +838,7 @@ button.priority{grid-template-columns:1fr auto;gap:6px}
 .chat-log .exchange>p{margin-left:auto;color:white;background:#2b5c4b;border-radius:16px 16px 3px 16px}
 .orma-chat .chat-about{display:flex;align-items:center;gap:10px;margin:0;padding:6px 10px 6px 14px;background:#eaf1e6;font-size:13px}
 .orma-chat .chat-about select{flex:1;min-width:0;width:auto;min-height:40px;margin:0;padding:6px 10px;border:1px solid #ccdecf;border-radius:10px;background:white;color:#183d31;font:inherit;text-overflow:ellipsis}
+.orma-chat .chat-save{margin:0;padding:8px 10px 0;background:white}
 .chat-log ul{padding-left:18px;margin-bottom:0}
 .orma-chat form{background:white;border-top:1px solid #dfe6da;padding:10px}
 .orma-chat input{min-width:0;flex:1;font-size:16px;margin:0;border:none;padding:10px}

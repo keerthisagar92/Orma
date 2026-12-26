@@ -7,6 +7,7 @@ import { motion, MotionConfig } from "motion/react";
 import { ChevronDown, ArrowLeft, ArrowRight, BookOpen, Brain, Check, ChevronRight, Eye, House, MessageCircle, Mic, Plus, Send, UserRound, Users } from "lucide-react";
 import { BusinessDetails } from "./business.jsx";
 import { App, Brief, Composer, Elephant, firstExample, Feedback, GuideDialog, OrmaChat, Site, TestDate, Week } from "./app.jsx";
+import { matchCustomers } from "../src/deals.js";
 import { call, chatSubject, clock, day, dealTitle, groupByCustomer, isoDay, isDoubtful, isOpen, livePriorities, messageWords, nameOf, planUse, reviewScore, shortDay, when } from "./live.mjs";
 import { industries } from "./industries.mjs";
 import { maskDetails } from "../public/mask.js";
@@ -722,6 +723,11 @@ function Group({ group, context, language, questions, at: readAt }) {
   const chosen = saved.customers.find(customer => customer.id === context.customerId);
   const person = chosen ? nameOf(chosen) : [group.person ?? context.person, group.company].filter(Boolean).join(", ");
   const [editing, setEditing] = useState(!person);
+  const [typed, setTyped] = useState({ name: group.person ?? context.person ?? "", company: group.company ?? "" });
+  // The same rule as saving, so the owner knows beforehand if this adds a customer.
+  const matches = chosen ? [chosen] : matchCustomers(saved.customers, typed);
+  const newName = [typed.name, typed.company].map(text => text.trim()).filter(Boolean).join(", ");
+  const status = matches.length > 1 ? "You have more than one customer with this name. Add the company." : matches.length ? `Saved customer: ${nameOf(matches[0])}` : newName && `New customer: ${newName}`;
   if (done?.nothingSaved) return <section className="deal"><p>{done.declined ? "Nothing was saved." : "Left out. Orma will remember what you do not need."}</p></section>;
   if (done) return <section className="deal"><h2>Saved</h2><button type="button" className="outline" onClick={() => go(`#customer/${done.customerId}`)}>Open the customer page<ArrowRight/></button>
     {done.promises.map(({ id, dueAt }) => { const promise = saved.promises.find(item => item.id === id); return promise && <React.Fragment key={id}><PromiseCard promise={promise}/>{!dueAt && <Hint>No date, so Orma will not remind you.</Hint>}</React.Fragment>; })}</section>;
@@ -756,10 +762,11 @@ function Group({ group, context, language, questions, at: readAt }) {
     setDone(result);
     return result.nothingSaved ? "Nothing was saved." : "Update saved.";
   }}>
-    <div className="found-short"><h2>{editing && !chosen ? "Who is this about?" : person}</h2>{!editing && <button type="button" className="plain" aria-label={`Edit: ${person}`} onClick={() => setEditing(true)}>Edit</button>}</div>
+    <div className="found-short"><h2>{editing && !chosen ? "Who is this about?" : status}</h2>{!editing && <button type="button" className="plain" aria-label={`Edit: ${person}`} onClick={() => setEditing(true)}>Edit</button>}</div>
     {!editing && group.deal && <Hint>{group.deal}</Hint>}
-    <fieldset hidden={!editing}>{!chosen && <div className="pair"><label>Person<input name="person" maxLength={60} defaultValue={group.person ?? context.person ?? ""}/></label>
-      <label>Company (optional)<input name="company" maxLength={60} defaultValue={group.company ?? ""}/></label></div>}
+    <fieldset hidden={!editing}>{!chosen && <div className="pair"><label>Person<input name="person" maxLength={60} defaultValue={typed.name} onChange={event => setTyped({ ...typed, name: event.target.value })}/></label>
+      <label>Company (optional)<input name="company" maxLength={60} defaultValue={typed.company} onChange={event => setTyped({ ...typed, company: event.target.value })}/></label></div>}
+      {!chosen && status && <p role="status"><strong>{status}</strong></p>}
       {(promises.length || group.news.length || group.scope.length || group.details.some(detail => detail.kind === "question")) ? <label>What they are buying (optional)<input name="deal" list="deal-titles" maxLength={60} defaultValue={group.deal ?? ""}/></label> : null}</fieldset>
     {group.news.map((news, index) => <Found key={index} at={`n${index}.`} title={newsNames[news.news]} quote={news.evidence}>{news.news === "value" && <PriceInputs label="Price" at={`n${index}.`} text={news.value_text} amount={news.value_amount}/>}</Found>)}
     {group.scope.map((part, index) => <Found key={index} at={`s${index}.`} title={`${part.item}: ${scopeChange(part.before, part.state)}`} quote={part.evidence} short={[`${part.item}: ${scopeChange(part.before, part.state)}`, "Part of the work"]}>
@@ -1000,6 +1007,7 @@ export function Workspace({ me: person, signedOut }) {
   }
   function startUpdate(text, speaker) {
     setUpdate({ text, speaker });
+    setChatOpen(false);
     go("#new");
   }
   // Opens the Add form when the message asks for a new customer or deal. Nothing is saved until the owner checks it.
@@ -1042,10 +1050,10 @@ export function Workspace({ me: person, signedOut }) {
       {offer === "open" && name === "home" && <article className="demo-offer"><p><strong>Use this with your own customers.</strong> What you save in the demo is not kept.</p>
         <div className="actions"><button type="button" className="primary" onClick={() => me.demo.leave("Register")}>Create account<ArrowRight/></button><button type="button" className="plain" onClick={() => setOffer("closed")}>Not now</button></div></article>}
       {["home","new"].includes(name) && plan?.notes.map(note => <p key={note} className="plan-note" role="status">{note}</p>)}
-      {saved ? <Page key={place + (adding?.text ?? "")} id={id} part={name === "deals" ? id : part} start={name === "add" ? adding : update}/> : <p role="status">{message ? <button className="outline" onClick={load}>Try again</button> : "Loading…"}</p>}
+      {saved ? <Page key={place + (adding?.text ?? "") + (update?.text ?? "")} id={id} part={name === "deals" ? id : part} start={name === "add" ? adding : update}/> : <p role="status">{message ? <button className="outline" onClick={load}>Try again</button> : "Loading…"}</p>}
     </div></main>
     {!chatOpen && voice.indicator}
-    {!settingUp && <OrmaChat voice={voice} mood={mood} busy={pending} rows={chatRows} about={about} subjects={(saved?.customers ?? []).flatMap(customer => [{ customerId: customer.id }, ...saved.deals.filter(deal => deal.customer_id === customer.id).map(deal => ({ dealId: deal.id }))]).map(target => ({ target, ...chatSubject(saved, target) }))} choose={setChosen} open={chatOpen} setOpen={open => { setChatOpen(open); if (open) setChosen(null); }} conversation={conversation} ask={(text, spoken) => startAdd(text) || ask(text, spoken)} question={question} setQuestion={setQuestion} dictate={dictate}
+    {!settingUp && <OrmaChat voice={voice} mood={mood} busy={pending} rows={chatRows} about={about} subjects={(saved?.customers ?? []).flatMap(customer => [{ customerId: customer.id }, ...saved.deals.filter(deal => deal.customer_id === customer.id).map(deal => ({ dealId: deal.id }))]).map(target => ({ target, ...chatSubject(saved, target) }))} choose={setChosen} saveUpdate={text => startUpdate(text, "customer")} open={chatOpen} setOpen={open => { setChatOpen(open); if (open) setChosen(null); }} conversation={conversation} ask={(text, spoken) => startAdd(text) || ask(text, spoken)} question={question} setQuestion={setQuestion} dictate={dictate}
       />}
     {guide && <GuideDialog industry={industries.find(item => item.name === saved?.business?.industry) ?? industries[0]} close={() => setGuide(false)}/>}
     <Feedback message={message} clear={setMessage} undo={undo?.text === message ? putBack : null}/>
