@@ -25,6 +25,6 @@ async function run() {
   fs.writeFileSync(path.join(site, "app.js"), await bundle("./main.jsx", []));
   fs.writeFileSync(path.join(site, "style.css"), fontFace("/inter.woff2") + "\n" + css("style.css") + "\n" + css("live.css") + "\n");
   fs.copyFileSync(font, path.join(site, "inter.woff2"));
-  fs.writeFileSync(path.join(site, "index.html"), head + '<link rel="stylesheet" href="/style.css"><script src="/app.js" defer></script><div id="root"><p>Loading…</p></div></html>\n');
+  fs.writeFileSync(path.join(site, "index.html"), head + '<meta name="theme-color" content="#163f35"><link rel="manifest" href="/manifest.json"><link rel="stylesheet" href="/style.css"><script src="/app.js" defer></script><div id="root"><p>Loading…</p></div></html>\n');
 }
 run().catch((error) => { console.error(error); process.exitCode = 1; });

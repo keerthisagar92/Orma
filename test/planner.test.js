@@ -35,10 +35,10 @@ test('cannot wait twice, or wait on the owner’s own promise', async () => {
   assert.equal((await decideNextStep({ ...promise, owed_by: 'owner' }, false, wait)).action, 'ask_owner');
 });
 
-test('stops drafting after three messages without a reply', async () => {
-  const step = await decideNextStep({ ...promise, unanswered_followups: 3 }, true, () => assert.fail('AI was called'));
+test('stops drafting after two messages without a reply', async () => {
+  const step = await decideNextStep({ ...promise, unanswered_followups: 2 }, true, () => assert.fail('AI was called'));
   assert.equal(step.action, 'ask_owner');
-  assert.match(step.reason, /Three messages/);
+  assert.match(step.reason, /Two messages/);
 });
 
 test('asks the owner without calling the AI when it is unclear who owes the promise', async () => {
@@ -71,14 +71,14 @@ test('a paused customer still gets the reminder, but no draft and no AI', async 
   assert.match(step.reason, /paused/);
 });
 
-test('after two unanswered messages, the third is written to be easy to answer', async () => {
+test('after one unanswered message, the second is written to be easy to answer', async () => {
   let instructions, text;
-  const step = await decideNextStep({ ...promise, unanswered_followups: 2 }, true, async (path, body) => {
+  const step = await decideNextStep({ ...promise, unanswered_followups: 1 }, true, async (path, body) => {
     ({ instructions, text } = JSON.parse(body));
-    return ai({ action: 'follow_up', message: 'Hi, shall we go ahead, wait a bit, or leave it for now?', reason: 'Two messages had no reply.' })();
+    return ai({ action: 'follow_up', message: 'Hi, shall we go ahead, wait a bit, or leave it for now?', reason: 'One message had no reply.' })();
   });
   assert.equal(step.action, 'follow_up');
-  assert.match(instructions, /third and last message/);
+  assert.match(instructions, /second and last message/);
   // An empty message is not possible here, or the lead would be left without a draft.
   assert.equal(text.format.schema.properties.message.type, 'string');
 });

@@ -10,6 +10,7 @@ import { App, Brief, Composer, Elephant, Feedback, GuideDialog, OrmaChat, Site, 
 import { matchCustomers } from "../src/deals.js";
 import { call, chatSubject, clock, day, dealTitle, groupByCustomer, isoDay, isDoubtful, isOpen, livePriorities, messageWords, nameOf, planUse, reviewScore, shortDay, when } from "./live.mjs";
 import { industries } from "./industries.mjs";
+import { currentPush, disablePush, enablePush, pushSupport } from "./push.mjs";
 import { maskDetails } from "../public/mask.js";
 
 const sourceNames = { whatsapp: "WhatsApp", email: "Email", call: "Phone call", in_person: "In person" };
@@ -88,7 +89,7 @@ function NoticeList({ contact }) {
     <li><strong>Who reads your text:</strong> OpenAI’s AI finds the names, promises, deals and details. When you add an update, ask a question, open a customer’s question or a promise is due, it also reads what you saved, including your earlier replies. OpenAI may keep the text for up to 30 days to check for misuse.</li>
     <li><strong>If you record a voice note or question:</strong> use made-up details. Sarvam AI turns it into text, and may keep recordings and use them to improve its AI. Orma does not keep the recording, and cannot hide spoken details first.</li>
     <li><strong>If you listen to a reply:</strong> Sarvam AI gets the text of that reply, which can include a customer’s name, and turns it into speech. Spoken replies are off until you turn them on or tap Read aloud.</li>
-    <li><strong>Morning email:</strong> if something is due or a deal needs you, Orma emails you a short list with customer names and promises. Brevo sends it for us, so it handles your email address and that list. Every email has a link to stop them.</li>
+    <li><strong>Morning briefing:</strong> if something is due or a deal needs you, Orma sends one briefing at 9:15 am. If you turn on browser notifications on a device, Orma saves that device’s push address and sends a lock-screen-safe alert with no customer names. Otherwise, Orma emails you a short list with customer names and promises; Brevo sends it for us, so it handles your email address and that list, and every email has a link to stop them.</li>
     <li><strong>What Orma hides first:</strong> phone numbers, emails and other long numbers in your text. It does not hide names. Please change customer names before you add a message. Orma reads the text as soon as you paste or record.</li>
     <li><strong>Never paste:</strong> health, religion, bank, ID or children’s details.</li>
     <li><strong>Where it is kept:</strong> our database is on Supabase and the app runs on Railway. We count actions, such as “promise saved”, with PostHog, without any of your text. In the demo we count actions the same way, under a random number for that visit, and use a one-day cookie to see whether a signup follows a demo.</li>
@@ -294,10 +295,8 @@ function Home() {
         <button type="button" className="plain" onClick={() => go("#new")}>See an example</button></div>
     </section> : <>{box()}<Brief rows={rows} open={id => go(`#customer/${id}`)} done={row => markDone(row.promiseId, row.action).then(changed, problem => changed(problem.message))}/></>}
 
-    {!saved.business && <article className="setup-reminder"><h2>Finish setting up your business</h2><p>Add your business name and services so Orma can personalise your workspace and draft more useful replies.</p>
+    {!saved.business && <article className="setup-reminder"><h2>Finish setting up your business</h2><p>Add your name and business name so Orma can personalise your workspace.</p>
       <button type="button" className="outline" onClick={() => go("#business")}>Set up my business<ArrowRight/></button></article>}
-    {saved.business && !saved.business.services && !saved.business.area && !saved.business.hours && <article className="setup-reminder"><h2>Add your services and hours</h2><p>Orma uses them to draft replies to common questions.</p>
-      <button type="button" className="outline" onClick={() => go("#business")}>Add details<ArrowRight/></button></article>}
     {!fresh && <Week items={week} today={today}/>}
     </div>
   </>;
@@ -318,11 +317,12 @@ function DealBoard({ saved, filter }) {
             {deals.map(deal => {
               const customer = saved.customers.find(item => item.id === deal.customer_id);
               const next = deal.next && `Next: ${deal.next.promise_text}`;
+              const summary = [deal.value_text, next || deal.why].filter(Boolean).join(" · ");
               return customer && <button type="button" className="deal-board-card" key={deal.id} onClick={() => openDeal(deal)}>
                 <strong>{dealTitle(deal)}</strong>
                 <span>{nameOf(customer)}</span>
                 {deal.status === "closed" && <em className={deal.outcome === "lost" ? "deal-outcome lost" : "deal-outcome completed"}>{deal.outcome === "lost" ? "Lost" : "Completed"}</em>}
-                {(deal.value_text || next || deal.why) && <small>{deal.value_text || next || deal.why}</small>}
+                {summary && <small>{summary}</small>}
                 <ChevronRight aria-hidden="true" />
               </button>;
             })}
@@ -335,7 +335,7 @@ function DealBoard({ saved, filter }) {
 }
 
 // Each status is its own page, so the chosen view is kept outside it.
-let dealView = "board";
+let dealView = "list";
 function Deals({ part }) {
   const { saved } = useContext(Live);
   const [view, showView] = useState(dealView);
@@ -666,6 +666,38 @@ function Memory() {
       {learned || saved.style_edits ? <Act run={async () => { await call("/api/lessons/forget", {}); return "Forgotten. The change is saved."; }}>Forget all of this</Act> : <p>Nothing yet.</p>}</article>
     <Hint>What Orma knows about each customer is on that customer’s page.</Hint></>;
 }
+function PushSetting() {
+  const [support] = useState(pushSupport);
+  const [state, setState] = useState("checking");
+  const [note, setNote] = useState("");
+  useEffect(() => {
+    if (support !== "ready") return;
+    if (Notification.permission === "denied") return setState("denied");
+    currentPush().then(sub => setState(sub ? "on" : "off"), () => setState("off"));
+  }, [support]);
+  async function toggle(turnOn) {
+    setState("busy");
+    setNote("");
+    try {
+      if (turnOn) { await enablePush(); setState("on"); setNote("Saved. One morning briefing at 9:15 am when something is due."); }
+      else { await disablePush(); setState("off"); setNote("Turned off on this device."); }
+    } catch (error) {
+      setState(Notification.permission === "denied" ? "denied" : "off");
+      setNote(error.message);
+    }
+  }
+  return <article className="preferences"><h2>Morning briefing on this device</h2>
+    {support === "ios-install" && <Hint>On iPhone, tap Share and choose Add to Home Screen first. Then open Orma from your Home Screen to turn on the 9:15 am briefing.</Hint>}
+    {support === "unsupported" && <Hint>This browser does not support notifications. Orma uses your morning email instead.</Hint>}
+    {support === "ready" && state === "denied" && <Hint>Notifications are blocked for this site. Turn them on in your browser settings to get the 9:15 am briefing.</Hint>}
+    {support === "ready" && state !== "denied" && <>
+      <Hint>{state === "on" ? "On for this device. One briefing at 9:15 am only when something is due. No customer names show on the lock screen." : "Get one briefing at 9:15 am only when something is due. If off or unavailable, Orma falls back to email."}</Hint>
+      <div className="actions">{state === "on"
+        ? <button type="button" className="outline" onClick={() => toggle(false)}>Turn off</button>
+        : <button type="button" className="outline" disabled={state === "checking" || state === "busy"} onClick={() => toggle(true)}>{state === "busy" ? "Turning on…" : "Turn on morning briefing"}</button>}</div></>}
+    {note && <p role="status">{note}</p>}</article>;
+}
+
 function Account() {
   const { me,voice,saved,plan,setGuide } = useContext(Live);
   const leave = path => async () => { await call(path, {}); location.replace("/"); return ""; };
@@ -675,6 +707,7 @@ function Account() {
       <button onClick={()=>go("#business")}>Business profile<ChevronRight/></button>
       <button onClick={()=>go("#memory")}>Saved answers and learning<ChevronRight/></button>
     </article>
+    {!me.demo && me.push && <PushSetting/>}
     <article className="preferences"><h2>Voice on this device</h2>
       {me.voice && <label>Spoken input<select value={voice.language} onChange={e=>voice.setLanguage(e.target.value)}>{languages.map(Option)}</select></label>}
       <label>Spoken replies<select value={voice.mode} onChange={e=>voice.changeMode(e.target.value)}>
@@ -949,6 +982,7 @@ const readHash = () => { const [name, ...parts] = location.hash.slice(1).split("
 export function Workspace({ me: person, signedOut }) {
   const [preview, setPreview] = useState(null);
   const [offer, setOffer] = useState(null);
+  const [pushAsk, setPushAsk] = useState(false);
   const me = person.demo ? { ...person, demo: { ...person.demo, preview: setPreview } } : person;
   const [saved, setSaved] = useState(null);
   const [route, setRoute] = useState(readHash);
@@ -998,6 +1032,11 @@ export function Workspace({ me: person, signedOut }) {
     if (!text || !ok) return;
     // Shown on the next visit to Home, so the page does not move under the finger that just tapped.
     if (me.demo) setOffer(previous => previous ?? "ready");
+    else if (me.push && /saved/i.test(text) && pushSupport() === "ready" && Notification.permission === "default") {
+      let dismissed = false;
+      try { dismissed = localStorage.getItem("orma.pushDismissed") === "1"; } catch {}
+      if (!dismissed) setPushAsk(true);
+    }
     setMessage(text);
     setUndo(run ? { text, run } : null);
   }
@@ -1092,6 +1131,9 @@ export function Workspace({ me: person, signedOut }) {
       {["customer","new","add","business","memory"].includes(name) && !settingUp && <button className="plain" onClick={() => go(name === "add" && id === "deal" ? "#deals" : name === "add" && id ? `#customer/${id}` : ["customer","add"].includes(name) ? "#customers" : ["memory","business"].includes(name)?"#account":"#home")}><ArrowLeft/>Back</button>}
       {offer === "open" && name === "home" && <article className="demo-offer"><p><strong>Use this with your own customers.</strong> What you save in the demo is not kept.</p>
         <div className="actions"><button type="button" className="primary" onClick={() => me.demo.leave("Register")}>Create account<ArrowRight/></button><button type="button" className="plain" onClick={() => setOffer("closed")}>Not now</button></div></article>}
+      {pushAsk && !me.demo && me.push && <article className="demo-offer"><p><strong>Get one 9:15 am briefing on this device?</strong> Only sent when something is due. No customer names on the lock screen.</p>
+        <div className="actions"><button type="button" className="primary" onClick={() => enablePush().then(() => { setPushAsk(false); setMessage("Morning briefing turned on for this device."); }, error => { setPushAsk(false); setMessage(error.message); })}>Turn on</button>
+          <button type="button" className="plain" onClick={() => { setPushAsk(false); try { localStorage.setItem("orma.pushDismissed", "1"); } catch {} }}>Not now</button></div></article>}
       {["home","new"].includes(name) && plan?.notes.map(note => <p key={note} className="plan-note" role="status">{note}</p>)}
       {saved ? <Page key={place + (adding?.text ?? "") + (update?.text ?? "")} id={id} part={name === "deals" ? id : part} start={name === "add" ? adding : update}/> : <p role="status">{message ? <button className="outline" onClick={load}>Try again</button> : "Loading…"}</p>}
     </div></main>

@@ -11,7 +11,9 @@ import { narrowTo, matchCustomers } from './deals.js';
 import { answerLanguage, correctedPhrases, englishName, findCorrections, findHabits, findLessons, isUnchanged, learningWords, nameStem, phraseKey, speechLanguage } from './lessons.js';
 import { createPlanner, hideName, OwnerChoice } from './planner.js';
 import { tokenCounts } from './tokens.js';
+import { readPushEndpoint, readPushSubscription, sendPushBriefing, writePushBriefing } from './push.js';
 import { checkReply, replyRules, replySchema } from './replies.js';
+import { sendNotification, setVapidDetails } from 'web-push';
 
 const env = name => process.env[name]?.trim() ?? '';
 const apiKey = env('OPEN_APIKEY');
@@ -40,11 +42,17 @@ const assets = new Map(await Promise.all([
   ['/style.css', 'style.css', 'text/css; charset=utf-8'],
   ['/app.js', 'app.js', 'text/javascript; charset=utf-8'],
   ['/inter.woff2', 'inter.woff2', 'font/woff2'],
+  ['/manifest.json', 'manifest.json', 'application/manifest+json; charset=utf-8'],
+  ['/sw.js', 'sw.js', 'text/javascript; charset=utf-8'],
+  ['/icon-192.png', 'icon-192.png', 'image/png'],
+  ['/icon-512.png', 'icon-512.png', 'image/png'],
 ].map(async ([path, file, type]) => {
   const body = await readFile(new URL(`../public/${file}`, import.meta.url));
   return [path, { type, body, zipped: gzipSync(body) }];
 })));
 const emailReady = Boolean(env('BREVO_API_KEY') && env('ORMA_EMAIL_FROM'));
+const pushReady = Boolean(env('VAPID_PUBLIC_KEY') && env('VAPID_PRIVATE_KEY') && env('VAPID_SUBJECT'));
+if (pushReady) setVapidDetails(env('VAPID_SUBJECT'), env('VAPID_PUBLIC_KEY'), env('VAPID_PRIVATE_KEY'));
 let planner = null;
 let auth = null;
 if (missing.length) {
@@ -57,7 +65,7 @@ if (missing.length) {
         maxPeople: limits.ORMA_MAX_PEOPLE,
       });
       planner = value;
-      await (emailReady ? value.everyMorning(noticeVersion, sendMorningEmail) : value.noMorningEmails());
+      await ((emailReady || pushReady) ? value.everyMorning(noticeVersion, sendMorningBriefing, { emailEnabled: emailReady, pushEnabled: pushReady }) : value.noMorningEmails());
       console.log('Planner connected to Supabase Postgres');
     })
     .catch(error => console.error('Planner could not start', error.code ?? error.name, error.message));
@@ -204,18 +212,39 @@ async function speak(text) {
   return audio;
 }
 
-async function sendMorningEmail({ id, email, token }) {
+// One morning briefing per owner: try Web Push first, then fall back to email if push is off or fails.
+async function sendMorningBriefing({ id, email, token, dailyEmail }) {
   const digest = writeDigest(await planner.overview(id), { appUrl: baseUrl, stopUrl: `${baseUrl}/email/stop?token=${token}` });
   if (!digest) return;
-  const response = await fetch('https://api.brevo.com/v3/smtp/email', {
-    method: 'POST', headers: { 'api-key': env('BREVO_API_KEY'), 'Content-Type': 'application/json' }, signal: AbortSignal.timeout(15_000),
-    body: JSON.stringify({ sender: { name: 'Orma', email: env('ORMA_EMAIL_FROM') }, to: [{ email }], subject: digest.subject, textContent: digest.text }),
-  });
-  if (!response.ok) {
-    console.error('Brevo refused the morning email', response.status);
-    throw new Error('Email not sent');
+  let pushed = false;
+  let pushFailed = 0;
+  if (pushReady) {
+    const subs = await planner.listPushSubscriptions(id);
+    if (subs.length) {
+      const payload = writePushBriefing(digest, baseUrl);
+      const outcome = await sendPushBriefing(subs, payload, {
+        send: (sub, body) => sendNotification(sub, body),
+        drop: subId => planner.dropPushSubscription(subId),
+      });
+      pushed = outcome.pushed > 0;
+      pushFailed = outcome.failed;
+      if (pushed) track(id, 'sent morning push');
+    }
   }
-  track(id, 'sent morning email');
+  if (pushed) return;
+  if (emailReady && dailyEmail) {
+    const response = await fetch('https://api.brevo.com/v3/smtp/email', {
+      method: 'POST', headers: { 'api-key': env('BREVO_API_KEY'), 'Content-Type': 'application/json' }, signal: AbortSignal.timeout(15_000),
+      body: JSON.stringify({ sender: { name: 'Orma', email: env('ORMA_EMAIL_FROM') }, to: [{ email }], subject: digest.subject, textContent: digest.text }),
+    });
+    if (!response.ok) {
+      console.error('Brevo refused the morning email', response.status);
+      throw new Error('Email not sent');
+    }
+    track(id, 'sent morning email');
+    return;
+  }
+  if (pushFailed > 0) throw new Error('Push briefing failed');
 }
 
 async function readBody(request, maxBytes) {
@@ -816,7 +845,28 @@ const server = createServer(async (request, response) => {
     if (request.method === 'GET' && request.url === '/api/me') {
       const user = await signedIn(request, { beforeNotice: true });
       if (user.agreed) track(user.id, 'opened app');
-      return reply(response, 200, { email: user.email, agreed: Boolean(user.agreed), welcomed: user.welcomed, noticeVersion, contact: env('ORMA_CONTACT_EMAIL'), voice: Boolean(env('SARVAM_API_KEY')), dailyEmail: emailReady ? user.daily_email : null });
+      return reply(response, 200, { email: user.email, agreed: Boolean(user.agreed), welcomed: user.welcomed, noticeVersion, contact: env('ORMA_CONTACT_EMAIL'), voice: Boolean(env('SARVAM_API_KEY')), dailyEmail: emailReady ? user.daily_email : null, push: pushReady });
+    }
+    if (request.method === 'GET' && request.url === '/api/push/key') {
+      await signedIn(request);
+      return reply(response, 200, { key: pushReady ? env('VAPID_PUBLIC_KEY') : null });
+    }
+    if (request.method === 'POST' && request.url === '/api/push/subscribe') {
+      const user = await signedIn(request);
+      if (!pushReady) throw new HttpError(503, 'Morning notifications are not set up here.');
+      const sub = readPushSubscription(await readJsonBody(request, 5_000));
+      if (!sub) throw new HttpError(400, 'Could not save this notification subscription.');
+      await planner.savePushSubscription(user.id, sub);
+      track(user.id, 'enabled morning push');
+      return reply(response, 200, { ok: true });
+    }
+    if (request.method === 'POST' && request.url === '/api/push/unsubscribe') {
+      const user = await signedIn(request);
+      const endpoint = readPushEndpoint(await readJsonBody(request, 3_000));
+      if (!endpoint) throw new HttpError(400, 'Invalid notification endpoint.');
+      await planner.removePushSubscription(user.id, endpoint);
+      track(user.id, 'disabled morning push');
+      return reply(response, 200, { ok: true });
     }
     if (request.method === 'POST' && request.url === '/api/agree') {
       const user = await signedIn(request, { beforeNotice: true });

@@ -31,7 +31,7 @@ This is a student project in testing. You can use your real work, but change cus
 3. **Check.** The owner sees every item in a form, fixes it or leaves it out, and saves. Only this step writes to the records.
 4. **Remember.** Orma updates the customer and deal. Fixed rules in code, not AI, work out each deal's status and what is on hold.
 5. **Act at the right time.** A saved date puts a job in a queue. When it is due, the Planner picks one next step from a short allowed list: follow up, suggest a new date, wait one day, or ask the owner. It uses the promise, the customer's saved preferences and how they kept earlier promises, and may draft a message.
-6. **Send.** The owner opens the draft in WhatsApp and sends it. Orma checks again after two days, and makes the third message a different, easier question. After three unanswered messages it stops drafting and asks the owner to decide.
+6. **Send.** The owner opens the draft in WhatsApp and sends it. Orma checks again after two days, and makes the second message a different, easier question. After two unanswered messages it stops drafting and asks the owner to decide.
 7. **Learn.** Orma learns from what the owner does, without extra steps:
    - *Corrections.* Changing a date, time, amount, name, deal, wording or who does it, adding a promise Orma missed, or leaving one out. Two examples make a habit; one does not. Items it expects the owner to leave out are still shown, unticked.
    - *Replies.* Each saved reply can shape the next draft. The owner can switch any reply off.
@@ -104,7 +104,8 @@ Never put real values in this repository.
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Yes | Google sign-in key. Its redirect address is `ORMA_URL` + `/auth/callback` |
 | `ORMA_CONTACT_EMAIL` | Yes | Shown in the privacy notice |
 | `SARVAM_API_KEY` | No | Turns on voice |
-| `BREVO_API_KEY`, `ORMA_EMAIL_FROM` | No | Turn on the 9:15 am email of what is due. The second is the sender address confirmed in Brevo |
+| `BREVO_API_KEY`, `ORMA_EMAIL_FROM` | No | Turn on the 9:15 am email fallback of what is due. The second is the sender address confirmed in Brevo |
+| `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` | No | Turn on the 9:15 am Web Push morning briefing. `VAPID_SUBJECT` is a contact address such as `mailto:you@example.com` |
 | `POSTHOG_KEY`, `POSTHOG_HOST` | No | Turns on usage counts |
 | `ORMA_AI_PER_PERSON` | No | AI requests per person per day. Usually 20 |
 | `ORMA_AI_PER_DAY` | No | AI requests per day for everyone. Usually 500 |

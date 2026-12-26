@@ -24,7 +24,7 @@ const tap=async name=>{
 // The page names the problem, the follow-up and what Orma learns.
 await page.getByText(/Leads go quiet when follow-ups stop/).waitFor();
 await page.getByText(/learns from your corrections/).waitFor();
-for(const [name,text] of [['Two days later, no reply',/just checking on the room measurements/],['Still no reply',/Shall I come and measure/],['See it again',/could you send the room measurements/]]){
+for(const [name,text] of [['Two days later, no reply',/Shall I come and measure/],['Still no reply',/Decide whether to follow up again/],['See it again',/could you send the room measurements/]]){
   await tap(name);
   await page.getByText(text).waitFor();
   await fits();
@@ -117,11 +117,14 @@ await page.getByLabel('Price of the whole deal').fill('');await click('Save');aw
 await page.getByText(/^Share a page with/).click();await see('Nothing to agree to yet.');await click('Create the link');await click('Preview shared page');
 await see('There is nothing to agree to yet.');assert.equal(await page.getByRole('button',{name:/Yes, go ahead|No, thank you/}).count(),0);await page.getByRole('button',{name:/^Back to/}).click();
 await nav('Customers');await click('Companies');assert.match(await page.locator('main').innerText(),/Lotus Cafe\s+1 contact /);
-// The board: one row of status buttons, text on the left, and the chosen view stays.
-await nav('Deals');await page.locator('.deal-board-card').first().waitFor();
+// List is the default view. Switching to the board keeps one row of status buttons and text on the left, and the chosen view stays.
+await nav('Deals');assert.equal(await page.getByRole('button',{name:'List',exact:true}).getAttribute('aria-pressed'),'true','List should be default');
+await page.getByRole('button',{name:'Board',exact:true}).click();await page.locator('.deal-board-card').first().waitFor();
 assert.equal(await page.locator('main button').filter({hasText:/^Needs you/}).filter({visible:true}).count(),1,'one Needs you button');
 for(const gap of await page.locator('.deal-board-card').filter({visible:true}).evaluateAll(cards=>cards.map(card=>card.querySelector('strong').getBoundingClientRect().left-card.getBoundingClientRect().left)))assert.ok(gap<20,'card text starts '+gap+' px in');
-await fits();await page.getByRole('button',{name:'List',exact:true}).click();await page.locator('.filters button',{hasText:'Talking'}).click();await page.waitForTimeout(400);
+await fits();await page.locator('.filters button',{hasText:'Talking'}).click();await page.waitForTimeout(400);
+assert.equal(await page.getByRole('button',{name:'Board',exact:true}).getAttribute('aria-pressed'),'true','Board should stay chosen');
+await page.getByRole('button',{name:'List',exact:true}).click();await page.locator('.filters button',{hasText:'All'}).click();await page.waitForTimeout(400);
 assert.equal(await page.getByRole('button',{name:'List',exact:true}).getAttribute('aria-pressed'),'true','List should stay chosen');
 for(const name of ['Deals','Settings','Home']){await nav(name);await page.getByRole('heading',{level:1}).waitFor();await fits()}
 // After something is saved, Home offers an account. Leaving the demo clears it.

@@ -239,9 +239,9 @@ function Story({begin}){
         <p>When a customer’s promise is due, Orma drafts a follow-up. If they stay quiet, it reminds you again and tries a different, easier question. You send every message.</p></div>
       <div className="story-card interactive">
         <div aria-live="polite" key={nudge}>
-          <div className="sample-line"><b>Meera’s room measurements</b><strong>{["Due today","No reply yet","Two messages, no reply"][nudge]}</strong></div>
-          <p>{["First message","Second message","Third message, easier to answer"][nudge]}</p>
-          <blockquote>{["“Hi Meera, could you send the room measurements today?”","“Hi Meera, just checking on the room measurements. I need them to finish your design.”","“Hi Meera, measuring can be a bother. Shall I come and measure on Saturday? A yes or no is fine.”"][nudge]}</blockquote>
+          <div className="sample-line"><b>Meera’s room measurements</b><strong>{["Due today","One message, no reply","Two messages, no reply"][nudge]}</strong></div>
+          <p>{["First message","Second and last message, easier to answer","Orma stops drafting"][nudge]}</p>
+          <blockquote>{["“Hi Meera, could you send the room measurements today?”","“Hi Meera, measuring can be a bother. Shall I come and measure on Saturday? A yes or no is fine.”","Decide whether to follow up again, wait or close this."][nudge]}</blockquote>
         </div>
         <button className="primary" onClick={()=>setNudge((nudge+1)%3)}>{["Two days later, no reply","Still no reply","See it again"][nudge]}<ArrowRight/></button>
       </div>

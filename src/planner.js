@@ -7,7 +7,7 @@ const queueName = 'promise-due';
 const emailQueue = 'morning-email';
 const oneDay = 24 * 60 * 60 * 1000;
 const replyWait = 2 * oneDay;
-const maxUnanswered = 3;
+const maxUnanswered = 2;
 
 const schema = `
 CREATE TABLE IF NOT EXISTS orma_promises (
@@ -269,6 +269,17 @@ CREATE TABLE IF NOT EXISTS orma_scope (
 );
 CREATE INDEX IF NOT EXISTS orma_scope_deal ON orma_scope (deal_id, created_at);
 
+-- Browser push subscriptions for the single 9:15 am morning briefing.
+CREATE TABLE IF NOT EXISTS orma_push_subscriptions (
+  id uuid PRIMARY KEY,
+  user_id uuid NOT NULL REFERENCES orma_users(id) ON DELETE CASCADE,
+  endpoint text NOT NULL UNIQUE,
+  p256dh text NOT NULL,
+  auth text NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS orma_push_subscriptions_user ON orma_push_subscriptions (user_id);
+
 -- Owner data is read and written as orma_app, which only ever sees the current owner's rows.
 -- Row security also keeps these tables out of Supabase's public data API.
 DO $$ BEGIN
@@ -277,7 +288,7 @@ END $$;
 GRANT orma_app TO CURRENT_USER;
 GRANT USAGE ON SCHEMA public TO orma_app;
 GRANT SELECT, INSERT, UPDATE, DELETE ON orma_promises, orma_next_steps, orma_events, orma_corrections,
-  orma_customers, orma_deals, orma_deal_events, orma_details, orma_business, orma_answers, orma_shares, orma_share_messages, orma_reviews, orma_sent, orma_scope TO orma_app;
+  orma_customers, orma_deals, orma_deal_events, orma_details, orma_business, orma_answers, orma_shares, orma_share_messages, orma_reviews, orma_sent, orma_scope, orma_push_subscriptions TO orma_app;
 -- Kept apart from people, so deleting an account does not lower the day's total.
 CREATE TABLE IF NOT EXISTS orma_ai_days (day date PRIMARY KEY, calls int NOT NULL);
 ALTER TABLE orma_ai_days ADD COLUMN IF NOT EXISTS spoken int NOT NULL DEFAULT 0;
@@ -333,6 +344,10 @@ ALTER TABLE orma_scope ENABLE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS own_rows ON orma_scope;
 CREATE POLICY own_rows ON orma_scope TO orma_app
   USING (EXISTS (SELECT 1 FROM orma_deals d WHERE d.id = deal_id));
+ALTER TABLE orma_push_subscriptions ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS own_rows ON orma_push_subscriptions;
+CREATE POLICY own_rows ON orma_push_subscriptions TO orma_app
+  USING (user_id = nullif(current_setting('orma.user_id', true), '')::uuid);
 ALTER TABLE orma_answers ENABLE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS own_rows ON orma_answers;
 CREATE POLICY own_rows ON orma_answers TO orma_app
@@ -351,7 +366,7 @@ function nextAction(promise) {
   if (promise.unanswered_followups >= maxUnanswered) {
     return {
       actionText: 'Decide whether to follow up again, wait or close this.',
-      reason: 'Three messages had no reply, so Orma will not draft another.',
+      reason: 'Two messages had no reply, so Orma will not draft another.',
     };
   }
   if (promise.owed_by === 'customer') {
@@ -427,8 +442,7 @@ export async function decideNextStep(promise, recheck, openai, now = new Date())
         'follow_up: a short, friendly message asking the customer about what they promised. This is the usual choice when the customer owes the promise.',
         'wait: only when the promise or date words show the customer needs until later today or is waiting for something that has not happened.',
         'suggest_new_date: only when certainty is tentative. The message asks the customer which new date suits them and does not propose one.',
-        'If messages_without_reply is 1, a message was already sent and had no reply, so write a gentle second reminder.',
-        ...(promise.unanswered_followups === maxUnanswered - 1 ? ['Two messages already had no reply. This is the third and last message, and it is always written. Prefer follow_up. Unlike the earlier reminders, make it easy to answer in one word: ask whether they want to go ahead, need more time, or want to leave it for now, and say any answer is fine. Do not mention earlier messages, count them, blame, or create urgency.'] : []),
+        ...(promise.unanswered_followups === maxUnanswered - 1 ? ['One message already had no reply. This is the second and last message, and it is always written. Prefer follow_up. Unlike the first reminder, make it easy to answer in one word: ask whether they want to go ahead, need more time, or want to leave it for now, and say any answer is fine. Do not mention the earlier message, blame, or create urgency.'] : []),
         'ask_owner: when the owner owes the promise and simply needs to do it, or when the details are too unclear for a message.',
         'For follow_up and suggest_new_date, write message to the customer in the owner’s voice, in the given language (English if missing), in at most two sentences. job is the owner’s private label, not a person: never greet the customer with it. ' + (promise.customer_name
           ? 'Start with a plain greeting followed by {name}, written exactly like that once; the app puts the customer’s name there.'
@@ -1289,36 +1303,57 @@ export async function createPlanner(databaseUrl, openai, { perPerson, perDay, sp
       });
     },
     // Runs at 9:15 am India time, after the 9 am planning. send(owner) resolves when that owner is done.
-    async everyMorning(noticeVersion, send) {
+    async everyMorning(noticeVersion, send, { emailEnabled = true, pushEnabled = false } = {}) {
       await boss.createQueue(emailQueue);
       await boss.schedule(emailQueue, '15 9 * * *', null, { tz: 'Asia/Kolkata' });
       await boss.work(emailQueue, async () => {
         const today = "(now() AT TIME ZONE 'Asia/Kolkata')::date";
+        const wanted = [
+          emailEnabled && 'u.daily_email',
+          pushEnabled && 'EXISTS (SELECT 1 FROM orma_push_subscriptions s WHERE s.user_id = u.id)',
+        ].filter(Boolean).join(' OR ');
+        if (!wanted) return;
         const { rows } = await pool.query(
-          `SELECT id FROM orma_users WHERE daily_email AND agreed_at IS NOT NULL AND notice_version = $1 AND emailed_on IS DISTINCT FROM ${today}`, [noticeVersion]);
+          `SELECT u.id FROM orma_users u WHERE (${wanted}) AND u.agreed_at IS NOT NULL AND u.notice_version = $1 AND u.emailed_on IS DISTINCT FROM ${today}`, [noticeVersion]);
         let failed = 0;
         for (const { id } of rows) {
-          // Marked before sending, so a retry or a second server never sends the same email twice.
+          // Marked before sending, so a retry or a second server never sends the same briefing twice.
           const owner = (await pool.query(
             `UPDATE orma_users SET emailed_on = ${today}, email_token = coalesce(email_token, $2)
-             WHERE id = $1 AND daily_email AND emailed_on IS DISTINCT FROM ${today} RETURNING id, email, email_token AS token`,
+             WHERE id = $1 AND emailed_on IS DISTINCT FROM ${today} RETURNING id, email, email_token AS token, daily_email AS "dailyEmail"`,
             [id, randomBytes(24).toString('base64url')])).rows[0];
           if (!owner) continue;
           try {
             await send(owner);
           } catch (error) {
             failed += 1;
-            console.error('Morning email failed', error.name);
+            console.error('Morning briefing failed', error.name);
             await pool.query('UPDATE orma_users SET emailed_on = NULL WHERE id = $1', [id]);
           }
         }
-        // The queue tries again, and only the owners who were missed get an email.
-        if (failed) throw new Error('Some morning emails failed');
+        // The queue tries again, and only the owners who were missed get a briefing.
+        if (failed) throw new Error('Some morning briefings failed');
       });
     },
     async noMorningEmails() {
       await boss.createQueue(emailQueue);
       await boss.unschedule(emailQueue);
+    },
+    async savePushSubscription(userId, { endpoint, p256dh, auth }) {
+      await pool.query(
+        `INSERT INTO orma_push_subscriptions (id, user_id, endpoint, p256dh, auth)
+         VALUES ($1, $2, $3, $4, $5)
+         ON CONFLICT (endpoint) DO UPDATE SET user_id = EXCLUDED.user_id, p256dh = EXCLUDED.p256dh, auth = EXCLUDED.auth, created_at = now()`,
+        [randomUUID(), userId, endpoint, p256dh, auth]);
+    },
+    async removePushSubscription(userId, endpoint) {
+      await pool.query('DELETE FROM orma_push_subscriptions WHERE user_id = $1 AND endpoint = $2', [userId, endpoint]);
+    },
+    async listPushSubscriptions(userId) {
+      return (await pool.query('SELECT id, endpoint, p256dh, auth FROM orma_push_subscriptions WHERE user_id = $1', [userId])).rows;
+    },
+    async dropPushSubscription(id) {
+      await pool.query('DELETE FROM orma_push_subscriptions WHERE id = $1', [id]);
     },
     setDailyEmail: (userId, on) => pool.query('UPDATE orma_users SET daily_email = $2 WHERE id = $1', [userId, on]),
     async stopDailyEmail(token) {
