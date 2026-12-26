@@ -696,7 +696,7 @@ function WhatsAppSetting() {
   }, []);
   return <article className="preferences"><h2>WhatsApp</h2>
     {linked ? <><p>Connected to your number ending {linked}.</p>
-      <Hint>Forward a customer’s message or voice note to Orma on WhatsApp. It waits on Home until you check it.</Hint>
+      <Hint>Forward a customer’s message or voice note to Orma on WhatsApp. Save it from Orma’s reply, or check it on Home.</Hint>
       <div className="actions"><Act run={async () => { await call("/api/whatsapp/unlink", {}); setLinked(null); return "WhatsApp disconnected."; }}>Disconnect</Act></div></>
     : link ? <><p>Send this message to Orma from the WhatsApp number you will forward from:</p><p><strong>LINK {link.code}</strong></p>
       <Hint>It works once, for 10 minutes. Orma’s number is +{link.number}.</Hint>

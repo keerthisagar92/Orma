@@ -14,7 +14,7 @@ import { createPlanner, hideName, OwnerChoice } from './planner.js';
 import { tokenCounts } from './tokens.js';
 import { readPushEndpoint, readPushSubscription, sendPushBriefing, writePushBriefing } from './push.js';
 import { checkReply, replyRules, replySchema } from './replies.js';
-import { askWhoList, extractIncomingMessages, formatAddReply, formatPickReply, formatWhatsAppReply, namesNobody, readLinkCode, readWhoPick, verifyWebhookQuery, verifyWebhookSignature } from './whatsapp.js';
+import { askToSave, askWhoList, canSaveInChat, extractIncomingMessages, formatAddReply, formatPickReply, formatWhatsAppReply, namesNobody, readLinkCode, readSaveTap, readWhoPick, updateToSave, verifyWebhookQuery, verifyWebhookSignature } from './whatsapp.js';
 import { readAddRequest, readForwardedAdd } from '../frontend/promise-draft.js';
 import { sendNotification, setVapidDetails } from 'web-push';
 
@@ -870,6 +870,50 @@ async function downloadWhatsAppMedia(mediaId) {
   return bytes;
 }
 
+// Saves what the owner checked, on the page or in WhatsApp. Returns null when the WhatsApp message is no longer waiting.
+async function confirmUpdate(userId, body, inboxId = null) {
+  const customerId = isId(body?.customerId) ? body.customerId : null;
+  const [name, company, deal] = [body?.person, body?.company, body?.deal].map(readLabel);
+  const phrases = value => readList(value, item => short(item, 300)).filter(Boolean);
+  const removed = phrases(body.removed).map(phrase => ({ kind: 'removed', phrase, chosen: 'left out' }));
+  const removedPromises = Math.min(20, Number.isInteger(body.removedPromises) && body.removedPromises > 0 ? body.removedPromises : 0);
+  const promises = readList(body.promises, readPromise);
+  if (removed.length && !promises.length && !body.details?.length && !body.scope?.length && !body.outcome && !body.value) {
+    await planner.learnRemoved(userId, { corrections: removed, reviews: body.isSample === true ? [] : Array(removedPromises).fill(false) });
+    track(userId, 'reviewed update', { saved: 0, unchanged: 0, removed: removed.length, sample: body.isSample === true });
+    return { nothingSaved: true };
+  }
+  if (!customerId && !name && !company) throw new HttpError(400, 'Add the customer’s name or company first.');
+  const details = readList(body.details, readDetail);
+  const scope = readList(body.scope, readScope);
+  const links = readList(body.links, link => ({ promise: short(link?.promise, 40), after: short(link?.after, 40) })).filter(link => link.promise && link.after);
+  const outcome = body.outcome ?? null;
+  const value = short(body.value, 60);
+  if (outcome !== null && !['accepted', 'won', 'lost'].includes(outcome)) throw new HttpError(400, 'Choose what happened with this deal.');
+  if (!sources.includes(body.source)) throw new HttpError(400, 'Choose where this came from.');
+  if (!promises.length && !details.length && !scope.length && !outcome && !value) throw new HttpError(400, 'Tick at least one thing to save.');
+  const saved = await planner.confirm(userId, {
+    customerId, name, company, deal, value, amount: readDealAmount({ value, amount: body.amount }), outcome, source: body.source, language: short(body.language, 40), isSample: body.isSample === true, promises, details, scope, links,
+    corrections: [...removed, ...[['name', body.suggested?.person, name], ['deal', body.suggested?.deal, deal]].flatMap(([kind, before, chosen]) => {
+      const phrase = readLabel(before);
+      return phrase && chosen && phrase !== chosen ? [{ kind, phrase, chosen }] : [];
+    })],
+    restored: phrases(body.restored),
+    reviews: [...promises.filter(promise => promise.reviewed).map(promise => promise.unchanged), ...Array(removedPromises).fill(false)],
+    inboxId,
+  });
+  if (!saved) return null;
+  const seconds = Number.isFinite(body.seconds) ? Math.min(3600, Math.max(0, Math.round(body.seconds))) : null;
+  track(userId, 'reviewed update', { saved: promises.length, unchanged: promises.filter(promise => promise.unchanged).length, removed: removed.length, seconds, sample: saved.isSample });
+  promises.forEach((promise, index) => track(userId, 'confirmed promise', {
+    source: body.source, sample: saved.isSample, has_date: Boolean(saved.promises[index].dueAt), corrected: promise.corrections.length,
+  }));
+  for (const detail of details) track(userId, 'saved detail', { kind: detail.kind, sample: saved.isSample });
+  if (scope.length || links.length) track(userId, 'updated agreement', { scope: scope.length, links: links.length, sample: saved.isSample });
+  if (outcome) track(userId, 'updated deal', { outcome, sample: saved.isSample });
+  return saved;
+}
+
 async function handleWhatsAppMessage(msg) {
   if (waSeen.has(msg.id)) return;
   waSeen.add(msg.id);
@@ -877,7 +921,7 @@ async function handleWhatsAppMessage(msg) {
   const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
   const bucketKey = `${today}:${msg.from}`;
   const used = waDaily.get(bucketKey) ?? 0;
-  // A tap on a name uses no AI, so it does not count.
+  // A tap on a name or a button uses no AI, so it does not count.
   const tapped = msg.kind === 'pick';
   if (!tapped && used >= waLimitPerDay) {
     return sendWhatsAppText(msg.from, 'Daily test limit reached for this number. Try again tomorrow.');
@@ -890,7 +934,7 @@ async function handleWhatsAppMessage(msg) {
       const linked = await planner.linkWhatsApp(code, msg.from);
       if (linked) track(linked, 'connected WhatsApp');
       return await sendWhatsAppText(msg.from, linked
-        ? 'Connected. Forward a customer’s message or voice note here, and it will wait on your Orma Home page for you to check.'
+        ? 'Connected. Forward a customer’s message or voice note here, and Orma replies with what it found. Nothing is saved until you say so.'
         : 'That code has run out or was already used. Get a new one in Orma: Settings, then Connect WhatsApp.');
     }
     // No AI is used, and nothing is kept, for a number that no owner has connected.
@@ -898,9 +942,29 @@ async function handleWhatsAppMessage(msg) {
     if (!owner) return await sendWhatsAppText(msg.from, `This number is not connected to Orma yet. Sign in, then open Settings and choose Connect WhatsApp:\n${baseUrl}/#account`);
     if (!owner.agreed) return await sendWhatsAppText(msg.from, `Orma’s privacy notice has changed. Open Orma and accept it, then send this again:\n${baseUrl}`);
     if (tapped) {
-      const pick = readWhoPick(msg.row);
+      const gone = `That message was already saved or dismissed, or the customer was deleted. Check your Orma Home page:\n${baseUrl}/#home`;
+      const tap = readSaveTap(msg.row);
+      if (tap?.choice === 'no') return await sendWhatsAppText(msg.from, await planner.doneInbox(owner.id, tap.inboxId) ? 'Not saved. If you change your mind, forward the message again.' : gone);
+      const pick = tap ?? readWhoPick(msg.row);
       const chosen = pick && await planner.setInboxCustomer(owner.id, pick.inboxId, pick.customerId);
-      return await sendWhatsAppText(msg.from, chosen ? formatPickReply(chosen.name, { appUrl: baseUrl }) : `That message is no longer waiting, or the customer was deleted. Check your Orma Home page:\n${baseUrl}/#home`);
+      if (!chosen) return await sendWhatsAppText(msg.from, gone);
+      const clear = canSaveInChat(chosen.found, pick.customerId, today);
+      if (!tap) {
+        const ask = clear && askToSave(chosen.found, { ...pick, name: chosen.name, appUrl: baseUrl });
+        if (!ask || !await sendWhatsApp(msg.from, ask)) await sendWhatsAppText(msg.from, formatPickReply(chosen.name, { appUrl: baseUrl }));
+        return;
+      }
+      // A date can pass while the message waits.
+      if (!clear) return await sendWhatsAppText(msg.from, `Nothing was saved, because this needs a closer look. Review it in Orma:\n${baseUrl}/#home`);
+      try {
+        const saved = await confirmUpdate(owner.id, updateToSave(chosen.found, pick.customerId, tap.choice), pick.inboxId);
+        if (!saved) return await sendWhatsAppText(msg.from, gone);
+        track(owner.id, 'saved from WhatsApp', { choice: tap.choice });
+        return await sendWhatsAppText(msg.from, `Saved for ${chosen.name}.${tap.choice === 'later' ? ' What they asked for stays an open question.' : ''}\n${baseUrl}/#customer/${saved.customerId}`);
+      } catch (error) {
+        if (!(error instanceof OwnerChoice)) throw error;
+        return await sendWhatsAppText(msg.from, `Nothing was saved. ${error.message}\nReview it in Orma:\n${baseUrl}/#home`);
+      }
     }
     let rawText = msg.kind === 'text' ? msg.text : '';
     let transcribed = false;
@@ -933,12 +997,14 @@ async function handleWhatsAppMessage(msg) {
     track(owner.id, 'forwarded message', { kind: msg.kind, read: Boolean(found) });
     const add = readForwardedAdd(clean, found?.promises);
     const answer = add ? formatAddReply(add, { appUrl: baseUrl, transcribed }) : formatWhatsAppReply(found, { appUrl: baseUrl, transcribed });
-    const list = !add && known && namesNobody(found) ? askWhoList(answer, inboxId, known) : null;
-    // If Meta refuses the list, the owner still gets the answer.
+    const customer = !add && known?.customers.find(({ id }) => canSaveInChat(found, id, today) && !namesNobody(found));
+    const list = add || !known ? null : namesNobody(found) ? askWhoList(answer, inboxId, known)
+      : customer ? askToSave(found, { inboxId, customerId: customer.id, name: [customer.name, customer.company].filter(Boolean).join(', '), appUrl: baseUrl, transcribed }) : null;
+    // If Meta refuses the list or the buttons, the owner still gets the answer.
     if (!list || !await sendWhatsApp(msg.from, list)) await sendWhatsAppText(msg.from, answer);
   } catch (error) {
     console.error('WhatsApp message handling failed', error.name);
-    await sendWhatsAppText(msg.from, 'Orma could not read that message right now. Try again in a moment.').catch(() => {});
+    await sendWhatsAppText(msg.from, tapped ? 'Orma could not do that right now. Try again in a moment.' : 'Orma could not read that message right now. Try again in a moment.').catch(() => {});
   }
 }
 
@@ -1190,44 +1256,8 @@ const server = createServer(async (request, response) => {
     if (request.method === 'POST' && request.url === '/api/confirm') {
       const user = await signedIn(request);
       const body = await readJsonBody(request, 60_000);
-      const customerId = isId(body?.customerId) ? body.customerId : null;
-      const [name, company, deal] = [body?.person, body?.company, body?.deal].map(readLabel);
-      const phrases = value => readList(value, item => short(item, 300)).filter(Boolean);
-      const removed = phrases(body.removed).map(phrase => ({ kind: 'removed', phrase, chosen: 'left out' }));
-      const removedPromises = Math.min(20, Number.isInteger(body.removedPromises) && body.removedPromises > 0 ? body.removedPromises : 0);
-      const promises = readList(body.promises, readPromise);
-      if (removed.length && !promises.length && !body.details?.length && !body.scope?.length && !body.outcome && !body.value) {
-        await planner.learnRemoved(user.id, { corrections: removed, reviews: body.isSample === true ? [] : Array(removedPromises).fill(false) });
-        track(user.id, 'reviewed update', { saved: 0, unchanged: 0, removed: removed.length, sample: body.isSample === true });
-        return reply(response, 200, { nothingSaved: true });
-      }
-      if (!customerId && !name && !company) throw new HttpError(400, 'Add the customer’s name or company first.');
-      const details = readList(body.details, readDetail);
-      const scope = readList(body.scope, readScope);
-      const links = readList(body.links, link => ({ promise: short(link?.promise, 40), after: short(link?.after, 40) })).filter(link => link.promise && link.after);
-      const outcome = body.outcome ?? null;
-      const value = short(body.value, 60);
-      if (outcome !== null && !['accepted', 'won', 'lost'].includes(outcome)) throw new HttpError(400, 'Choose what happened with this deal.');
-      if (!sources.includes(body.source)) throw new HttpError(400, 'Choose where this came from.');
-      if (!promises.length && !details.length && !scope.length && !outcome && !value) throw new HttpError(400, 'Tick at least one thing to save.');
-      const saved = await planner.confirm(user.id, {
-        customerId, name, company, deal, value, amount: readDealAmount({ value, amount: body.amount }), outcome, source: body.source, language: short(body.language, 40), isSample: body.isSample === true, promises, details, scope, links,
-        corrections: [...removed, ...[['name', body.suggested?.person, name], ['deal', body.suggested?.deal, deal]].flatMap(([kind, before, chosen]) => {
-          const phrase = readLabel(before);
-          return phrase && chosen && phrase !== chosen ? [{ kind, phrase, chosen }] : [];
-        })],
-        restored: phrases(body.restored),
-        reviews: [...promises.filter(promise => promise.reviewed).map(promise => promise.unchanged), ...Array(removedPromises).fill(false)],
-      });
-      const seconds = Number.isFinite(body.seconds) ? Math.min(3600, Math.max(0, Math.round(body.seconds))) : null;
-      track(user.id, 'reviewed update', { saved: promises.length, unchanged: promises.filter(promise => promise.unchanged).length, removed: removed.length, seconds, sample: saved.isSample });
-      promises.forEach((promise, index) => track(user.id, 'confirmed promise', {
-        source: body.source, sample: saved.isSample, has_date: Boolean(saved.promises[index].dueAt), corrected: promise.corrections.length,
-      }));
-      for (const detail of details) track(user.id, 'saved detail', { kind: detail.kind, sample: saved.isSample });
-      if (scope.length || links.length) track(user.id, 'updated agreement', { scope: scope.length, links: links.length, sample: saved.isSample });
-      if (outcome) track(user.id, 'updated deal', { outcome, sample: saved.isSample });
-      return reply(response, 201, saved);
+      const saved = await confirmUpdate(user.id, body);
+      return reply(response, saved.nothingSaved ? 200 : 201, saved);
     }
     if (request.method === 'GET' && request.url === '/api/usage') {
       const user = await signedIn(request);

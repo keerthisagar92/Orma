@@ -840,10 +840,12 @@ export async function createPlanner(databaseUrl, openai, { perPerson, perDay, sp
          FROM orma_ai_usage WHERE user_id = $1 AND day >= date_trunc('month', now() AT TIME ZONE 'Asia/Kolkata')::date`, [userId])).rows[0];
     },
     // Saves one reviewed update: who it is about, their promises, details and deal news. All of it or none.
-    async confirm(userId, { customerId, name, company, isSample, deal: dealTitle, value, amount = null, outcome, source, language, promises, details, scope = [], links = [], corrections: general = [], restored = [], reviews = [] }) {
+    async confirm(userId, { customerId, name, company, isSample, deal: dealTitle, value, amount = null, outcome, source, language, promises, details, scope = [], links = [], corrections: general = [], restored = [], reviews = [], inboxId = null }) {
       return asUser(userId, async client => {
         // One save at a time per owner, so two taps cannot create the same customer twice.
         await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [userId]);
+        // Saving takes the waiting message with it, so a second tap finds nothing left to save.
+        if (inboxId && !(await client.query('DELETE FROM orma_inbox WHERE id = $1', [inboxId])).rowCount) return null;
         const customer = await findOrAddCustomer(client, userId, { customerId, name, company, isSample });
         const needsDeal = dealTitle || value || outcome || promises.length || scope.length || details.some(detail => detail.kind === 'question');
         const deal = needsDeal ? await findOrAddDeal(client, customer, dealTitle) : null;
@@ -1394,8 +1396,8 @@ export async function createPlanner(databaseUrl, openai, { perPerson, perDay, sp
       return asUser(userId, async client => {
         const customer = customerId && (await client.query('SELECT name, company FROM orma_customers WHERE id = $1', [customerId])).rows[0];
         if (customerId && !customer) return null;
-        const saved = await client.query('UPDATE orma_inbox SET customer_id = $2 WHERE id = $1 RETURNING id', [id, customerId]);
-        return saved.rows[0] ? { name: customer ? [customer.name, customer.company].filter(Boolean).join(', ') : null } : null;
+        const saved = await client.query('UPDATE orma_inbox SET customer_id = $2 WHERE id = $1 RETURNING found', [id, customerId]);
+        return saved.rows[0] ? { found: saved.rows[0].found, name: customer ? [customer.name, customer.company].filter(Boolean).join(', ') : null } : null;
       });
     },
     async doneInbox(userId, id) {
