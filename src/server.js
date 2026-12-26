@@ -14,7 +14,7 @@ import { createPlanner, hideName, OwnerChoice } from './planner.js';
 import { tokenCounts } from './tokens.js';
 import { readPushEndpoint, readPushSubscription, sendPushBriefing, writePushBriefing } from './push.js';
 import { checkReply, replyRules, replySchema } from './replies.js';
-import { extractIncomingMessages, formatAddReply, formatWhatsAppReply, readLinkCode, verifyWebhookQuery, verifyWebhookSignature } from './whatsapp.js';
+import { askWhoList, extractIncomingMessages, formatAddReply, formatPickReply, formatWhatsAppReply, namesNobody, readLinkCode, readWhoPick, verifyWebhookQuery, verifyWebhookSignature } from './whatsapp.js';
 import { readAddRequest, readForwardedAdd } from '../frontend/promise-draft.js';
 import { sendNotification, setVapidDetails } from 'web-push';
 
@@ -833,15 +833,17 @@ async function readMessage(message, { speaker, customerId = null, saved, correct
   return validateReaderResult(parsed, message, open, today, { chosen, known, lessons, leftOut });
 }
 
-async function sendWhatsAppText(to, body) {
+async function sendWhatsApp(to, content) {
   const response = await fetch(`https://graph.facebook.com/v22.0/${env('WA_PHONE_NUMBER_ID')}/messages`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${env('WA_ACCESS_TOKEN')}`, 'Content-Type': 'application/json' },
     signal: AbortSignal.timeout(15_000),
-    body: JSON.stringify({ messaging_product: 'whatsapp', to, type: 'text', text: { body: body.slice(0, 4000) } }),
+    body: JSON.stringify({ messaging_product: 'whatsapp', to, ...content }),
   });
   if (!response.ok) console.error('WhatsApp send failed', response.status);
+  return response.ok;
 }
+const sendWhatsAppText = (to, body) => sendWhatsApp(to, { type: 'text', text: { body: body.slice(0, 4000) } });
 
 // Orma's own WhatsApp number, asked once from Meta.
 let waNumber = '';
@@ -875,10 +877,12 @@ async function handleWhatsAppMessage(msg) {
   const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
   const bucketKey = `${today}:${msg.from}`;
   const used = waDaily.get(bucketKey) ?? 0;
-  if (used >= waLimitPerDay) {
+  // A tap on a name uses no AI, so it does not count.
+  const tapped = msg.kind === 'pick';
+  if (!tapped && used >= waLimitPerDay) {
     return sendWhatsAppText(msg.from, 'Daily test limit reached for this number. Try again tomorrow.');
   }
-  waDaily.set(bucketKey, used + 1);
+  if (!tapped) waDaily.set(bucketKey, used + 1);
   if (waDaily.size > 500) waDaily.clear();
   try {
     const code = msg.kind === 'text' && readLinkCode(msg.text);
@@ -893,6 +897,11 @@ async function handleWhatsAppMessage(msg) {
     const owner = await planner.whatsAppOwner(msg.from, noticeVersion);
     if (!owner) return await sendWhatsAppText(msg.from, `This number is not connected to Orma yet. Sign in, then open Settings and choose Connect WhatsApp:\n${baseUrl}/#account`);
     if (!owner.agreed) return await sendWhatsAppText(msg.from, `Orma’s privacy notice has changed. Open Orma and accept it, then send this again:\n${baseUrl}`);
+    if (tapped) {
+      const pick = readWhoPick(msg.row);
+      const chosen = pick && await planner.setInboxCustomer(owner.id, pick.inboxId, pick.customerId);
+      return await sendWhatsAppText(msg.from, chosen ? formatPickReply(chosen.name, { appUrl: baseUrl }) : `That message is no longer waiting, or the customer was deleted. Check your Orma Home page:\n${baseUrl}/#home`);
+    }
     let rawText = msg.kind === 'text' ? msg.text : '';
     let transcribed = false;
     if (msg.kind === 'audio') {
@@ -905,23 +914,28 @@ async function handleWhatsAppMessage(msg) {
     }
     const clean = maskDetails((rawText ?? '').trim()).slice(0, 6000);
     if (!clean) return await sendWhatsAppText(msg.from, 'Could not read any words from that message.');
-    let found = null;
+    let found = null, known = null;
     // If reading fails or the daily limit is reached, the message still waits on Home, where it can be read later.
     if (!readAddRequest(clean)) {
       try {
+        known = await planner.listKnown(owner.id, null);
         if (!await planner.spendAi(owner.id)) {
-          const [saved, corrections] = await Promise.all([planner.listKnown(owner.id, null), planner.listCorrections(owner.id)]);
-          found = await readMessage(clean, { speaker: 'customer', saved, corrections, userId: owner.id, task: 'read WhatsApp message' });
+          const corrections = await planner.listCorrections(owner.id);
+          found = await readMessage(clean, { speaker: 'customer', saved: known, corrections, userId: owner.id, task: 'read WhatsApp message' });
           await countUse(owner, 'updates');
         }
       } catch (error) {
         console.error('WhatsApp message could not be read', error.name);
       }
     }
-    if (!await planner.saveInbox(owner.id, { waId: msg.id, text: clean, found })) return;
+    const inboxId = await planner.saveInbox(owner.id, { waId: msg.id, text: clean, found });
+    if (!inboxId) return;
     track(owner.id, 'forwarded message', { kind: msg.kind, read: Boolean(found) });
     const add = readForwardedAdd(clean, found?.promises);
-    await sendWhatsAppText(msg.from, add ? formatAddReply(add, { appUrl: baseUrl, transcribed }) : formatWhatsAppReply(found, { appUrl: baseUrl, transcribed }));
+    const answer = add ? formatAddReply(add, { appUrl: baseUrl, transcribed }) : formatWhatsAppReply(found, { appUrl: baseUrl, transcribed });
+    const list = !add && known && namesNobody(found) ? askWhoList(answer, inboxId, known) : null;
+    // If Meta refuses the list, the owner still gets the answer.
+    if (!list || !await sendWhatsApp(msg.from, list)) await sendWhatsAppText(msg.from, answer);
   } catch (error) {
     console.error('WhatsApp message handling failed', error.name);
     await sendWhatsAppText(msg.from, 'Orma could not read that message right now. Try again in a moment.').catch(() => {});

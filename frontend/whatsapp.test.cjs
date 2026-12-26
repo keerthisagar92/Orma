@@ -7,8 +7,8 @@ async function exercise(browser,width){
   const errors=[],sent=[];page.on('pageerror',error=>errors.push(error.message+(error.stack??'').split('\n').slice(1,5).join(' ')));
   let linked=null;
   const item=(id,text,more)=>({id,text,found:{...found,promises:[]},created_at:'2026-12-26T09:00:00Z',...more});
-  const saved={customers:[],deals:[],promises:[],nextSteps:[],changes:[],business:{owner:'Mira',name:'Example',industry:'Photography'},answers:[],messages:[],reviews:[],style_edits:0,lessons:[],habits:{removed:[],missed:[],wording:[]},
-    inbox:[item('m1','Meera: please send the quote tomorrow',{found}),item('m2','Please create new customer Rohan, he wants a kitchen'),item('m3','Good morning')]};
+  const saved={customers:[{id:'c9',name:'Asha',company:'Lotus Cafe',details:[]}],deals:[],promises:[],nextSteps:[],changes:[],business:{owner:'Mira',name:'Example',industry:'Photography'},answers:[],messages:[],reviews:[],style_edits:0,lessons:[],habits:{removed:[],missed:[],wording:[]},
+    inbox:[item('m1','Meera: please send the quote tomorrow',{found}),item('m2','Please create new customer Rohan, he wants a kitchen'),item('m3','Good morning'),item('m4','Can you send the quote tomorrow?',{customer_id:'c9',found:{...found,promises:[{...promise,person:null}]}})]};
   await page.route('**/*',async route=>{
     const url=new URL(route.request().url()).pathname,body=route.request().method()==='POST'?route.request().postDataJSON():null;
     if(['/','/app.js','/style.css','/inter.woff2'].includes(url))return route.fulfill({path:path.join(__dirname,'../public',url==='/'?'index.html':url)});
@@ -25,9 +25,16 @@ async function exercise(browser,width){
   const shot=name=>process.env.SHOTS&&page.screenshot({path:`${process.env.SHOTS}/wa-${name}-${width}.png`});
   await page.goto('http://localhost:9979/');
   // Every waiting message is shown, not only the first.
-  await page.getByRole('heading',{name:'3 messages from WhatsApp'}).waitFor();assert.equal(await page.locator('.wa-inbox article').count(),3);
+  await page.getByRole('heading',{name:'4 messages from WhatsApp'}).waitFor();assert.equal(await page.locator('.wa-inbox article').count(),4);
   assert.notEqual(await page.locator('.wa-inbox article').first().evaluate(node=>getComputedStyle(node).borderTopWidth),'0px','The page has no styles');
   await fits();await shot('home');
+  // The customer tapped on WhatsApp is shown here and already chosen in Review.
+  const picked=page.locator('.wa-inbox article').last();await picked.getByText(/^Asha, Lotus Cafe · Forwarded/).waitFor();
+  await picked.getByRole('button',{name:'Review'}).click();await page.getByRole('heading',{name:'Saved customer: Asha, Lotus Cafe'}).waitFor();assert.equal(await page.getByText('Who is this about?').count(),0);await fits();
+  assert.ok(await page.locator('.found-short button').first().evaluate(node=>{const words=document.createRange();words.selectNodeContents(node);return words.getClientRects().length===1}),'“Edit” is split over two lines');await page.waitForTimeout(400);await shot('picked');
+  await page.getByText('Yes, I will',{exact:true}).click();await page.locator('.save-bar button').click();await page.waitForFunction(()=>!document.querySelector('.save-bar'));
+  assert.equal(sent.find(([url])=>url==='/api/confirm')[1].customerId,'c9');sent.length=0;
+  await nav('Home');await page.getByRole('heading',{name:'3 messages from WhatsApp'}).waitFor();
   // It was read when it came, so “tomorrow” keeps its day and the AI is not asked again.
   await button('Review').click();await page.getByRole('heading',{name:'Check the details'}).waitFor();await fits();await page.waitForTimeout(500);await shot('review');
   assert.ok(await page.getByRole('heading',{name:'Check the details'}).evaluate(node=>node.getBoundingClientRect().top<innerHeight/2),'The details start off screen');

@@ -106,7 +106,7 @@ Never put real values in this repository.
 | `SARVAM_API_KEY` | No | Turns on voice |
 | `BREVO_API_KEY`, `ORMA_EMAIL_FROM` | No | Turn on the 9:15 am email fallback of what is due. The second is the sender address confirmed in Brevo |
 | `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` | No | Turn on the 9:15 am Web Push morning briefing. `VAPID_SUBJECT` is a contact address such as `mailto:you@example.com` |
-| `WA_ACCESS_TOKEN`, `WA_PHONE_NUMBER_ID`, `WA_VERIFY_TOKEN`, `WA_APP_SECRET` | No | Turn on WhatsApp forwarding (Meta Cloud API, webhook `/api/whatsapp/webhook`). All four are needed. Owners connect their number in Settings, and forwarded messages wait on Home for up to 7 days |
+| `WA_ACCESS_TOKEN`, `WA_PHONE_NUMBER_ID`, `WA_VERIFY_TOKEN`, `WA_APP_SECRET` | No | Turn on WhatsApp forwarding (Meta Cloud API, webhook `/api/whatsapp/webhook`). All four are needed. Owners connect their number in Settings, and forwarded messages wait on Home for up to 7 days. When a message names nobody, Orma asks who it is from with a list to tap |
 | `POSTHOG_KEY`, `POSTHOG_HOST` | No | Turns on usage counts |
 | `ORMA_AI_PER_PERSON` | No | AI requests per person per day. Usually 20 |
 | `ORMA_AI_PER_DAY` | No | AI requests per day for everyone. Usually 500 |

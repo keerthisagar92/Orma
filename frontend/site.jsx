@@ -90,7 +90,7 @@ function NoticeList({ contact }) {
     <li><strong>If you record a voice note or question:</strong> use made-up details. Sarvam AI turns it into text, and may keep recordings and use them to improve its AI. Orma does not keep the recording, and cannot hide spoken details first.</li>
     <li><strong>If you listen to a reply:</strong> Sarvam AI gets the text of that reply, which can include a customer’s name, and turns it into speech. Spoken replies are off until you turn them on or tap Read aloud.</li>
     <li><strong>Morning briefing:</strong> if something is due or a deal needs you, Orma sends one briefing at 9:15 am. If you turn on browser notifications on a device, Orma saves that device’s push address and sends a lock-screen-safe alert with no customer names. Otherwise, Orma emails you a short list with customer names and promises; Brevo sends it for us, so it handles your email address and that list, and every email has a link to stop them.</li>
-    <li><strong>If you forward messages to Orma on WhatsApp:</strong> Orma only receives what you choose to forward, never your other chats. Those messages pass through Meta’s WhatsApp Business API (not end-to-end encrypted), OpenAI after phone numbers and emails are hidden, and Sarvam AI for voice notes. Orma saves your WhatsApp number until you disconnect it in Settings. It keeps each forwarded message, or the words of a voice note, and what it found in it until you save or dismiss it, or for 7 days at most. It does not keep the voice note.</li>
+    <li><strong>If you forward messages to Orma on WhatsApp:</strong> Orma only receives what you choose to forward, never your other chats. Those messages pass through Meta’s WhatsApp Business API (not end-to-end encrypted), OpenAI after phone numbers and emails are hidden, and Sarvam AI for voice notes. When a message does not say who it is from, Orma asks you in that chat and lists up to nine of your customers’ names and companies to tap, so Meta handles those too. Orma saves your WhatsApp number until you disconnect it in Settings. It keeps each forwarded message, or the words of a voice note, and what it found in it until you save or dismiss it, or for 7 days at most. It does not keep the voice note.</li>
     <li><strong>What Orma hides first:</strong> phone numbers, emails and other long numbers in your text. It does not hide names. Please change customer names before you add a message. Orma reads the text as soon as you paste or record.</li>
     <li><strong>Never paste:</strong> health, religion, bank, ID or children’s details.</li>
     <li><strong>Where it is kept:</strong> our database is on Supabase and the app runs on Railway. We count actions, such as “promise saved”, with PostHog, without any of your text. In the demo we count actions the same way, under a random number for that visit, and use a one-day cookie to see whether a signup follows a demo.</li>
@@ -266,7 +266,7 @@ function WhatsAppInbox() {
   const items = saved.inbox ?? [];
   if (!items.length) return null;
   return <section className="wa-inbox"><h2>{items.length === 1 ? "1 message" : `${items.length} messages`} from WhatsApp</h2>
-    {items.map(item => <article key={item.id} className="page-message"><small>Forwarded {day(item.created_at)}</small><p>{item.text.length > 200 ? `${item.text.slice(0, 200)}…` : item.text}</p>
+    {items.map(item => <article key={item.id} className="page-message"><small>{item.customer_id && `${nameOf(saved.customers.find(customer => customer.id === item.customer_id))} · `}Forwarded {day(item.created_at)}</small><p>{item.text.length > 200 ? `${item.text.slice(0, 200)}…` : item.text}</p>
       <div className="actions"><button type="button" className="primary" onClick={() => openForwarded(item)}>Review<ArrowRight/></button>
         <Act cl="plain" run={async () => { await call("/api/inbox/done", { id: item.id }); return "Message dismissed."; }}>Dismiss</Act></div></article>)}
   </section>;
@@ -916,9 +916,9 @@ function industryExamples(name){
 }
 function NewUpdate({ start }) {
   const { saved, me, dictate, startAdd, askOrma, language, setLanguage,voice,countPlan } = useContext(Live);
-  const [form, setForm] = useState({ text: start?.text ?? "", speaker: start?.speaker ?? "customer", source: "whatsapp", customerId: "", isSample: false });
+  const [form, setForm] = useState({ text: start?.text ?? "", speaker: start?.speaker ?? "customer", source: "whatsapp", customerId: start?.customerId ?? "", isSample: false });
   // A forwarded message was already read on the day it came, so it is not read again.
-  const [found, setFound] = useState(() => start?.found ? { data: start.found, context: { person: "", source: "whatsapp", isSample: false }, speaker: start.speaker, at: Date.now() } : null);
+  const [found, setFound] = useState(() => start?.found ? { data: start.found, context: { person: "", customerId: start.customerId, source: "whatsapp", isSample: false }, speaker: start.speaker, at: Date.now() } : null);
   const [status, setStatus] = useState("");
   const [busy, setBusy] = useState(false);
   const [byHand, setByHand] = useState(false);
@@ -1144,10 +1144,10 @@ export function Workspace({ me: person, signedOut }) {
     setChatOpen(false);
     go("#new");
   }
-  function openForwarded({ id, text, found }) {
+  function openForwarded({ id, text, found, customer_id: customerId }) {
     const start = readForwardedAdd(text, found?.promises);
     if (start) setAdding({ start, text, inboxId: id });
-    else setUpdate({ text, speaker: "customer", found, inboxId: id });
+    else setUpdate({ text, speaker: "customer", found, customerId, inboxId: id });
     go(start ? "#add" : "#new");
   }
   // Opens the Add form when the message asks for a new customer or deal. Nothing is saved until the owner checks it.

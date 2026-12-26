@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { createHmac } from 'node:crypto';
 import test from 'node:test';
-import { extractIncomingMessages, formatAddReply, formatWhatsAppReply, readLinkCode, verifyWebhookQuery, verifyWebhookSignature } from '../src/whatsapp.js';
+import { askWhoList, extractIncomingMessages, formatAddReply, formatWhatsAppReply, namesNobody, readLinkCode, readWhoPick, verifyWebhookQuery, verifyWebhookSignature } from '../src/whatsapp.js';
 import { readAddRequest, readForwardedAdd } from '../frontend/promise-draft.js';
 
 test('verifies Meta webhook GET handshake and rejects wrong token', () => {
@@ -29,6 +29,7 @@ test('extracts text and audio messages and ignores status receipts', () => {
             { id: 'm1', from: '919876543210', type: 'text', text: { body: ' I will send the quote Friday ' } },
             { id: 'm2', from: '919876543210', type: 'audio', audio: { id: 'media-1', mime_type: 'audio/ogg; codecs=opus' } },
             { id: 'm3', from: '919876543210', type: 'reaction', reaction: { emoji: '👍' } },
+            { id: 'm4', from: '919876543210', type: 'interactive', interactive: { type: 'list_reply', list_reply: { id: 'row', title: 'Rohan' } } },
           ],
         },
       }],
@@ -37,6 +38,7 @@ test('extracts text and audio messages and ignores status receipts', () => {
   assert.deepEqual(msgs, [
     { id: 'm1', from: '919876543210', kind: 'text', text: 'I will send the quote Friday' },
     { id: 'm2', from: '919876543210', kind: 'audio', mediaId: 'media-1', mimeType: 'audio/ogg' },
+    { id: 'm4', from: '919876543210', kind: 'pick', row: 'row' },
   ]);
 });
 
@@ -68,4 +70,28 @@ test('a message that adds a customer or deal is answered as one', () => {
 test('only a whole message with a six-digit code connects a number', () => {
   assert.equal(readLinkCode(' link 482913 '), '482913');
   for (const text of ['LINK 48291', 'Please LINK 482913', '482913', 'LINK 4829134']) assert.equal(readLinkCode(text), null, text);
+});
+
+test('Orma asks who a message is from only when it names nobody', () => {
+  const nameless = { person: null, company: null };
+  assert.equal(namesNobody(null), true);
+  assert.equal(namesNobody({ promises: [promise(nameless)], details: [] }), true);
+  assert.equal(namesNobody({ promises: [promise(nameless), promise()], details: [] }), false);
+  assert.equal(namesNobody({ promises: [], details: [], updates: [{ text: 'Pay', result: 'kept' }] }), false);
+});
+
+test('the list has customers with open promises first, fits Meta’s limits, and a tap leads back to its message', () => {
+  const id = n => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+  const customers = Array.from({ length: 12 }, (_, n) => ({ id: id(n), name: n === 1 ? null : `Customer ${n}`, company: n === 1 ? 'A very long company name, Bengaluru' : n === 11 ? 'Lotus Cafe' : null }));
+  const { interactive } = askWhoList('Found 1 promise', id(99), { customers, open: [{ customer_id: id(11) }, { customer_id: id(11) }] });
+  const { rows } = interactive.action.sections[0];
+  assert.equal(rows.length, 10);
+  assert.deepEqual([rows[0].title, rows[1].title, rows[9].title], ['Customer 11', 'Customer 0', 'Someone else']);
+  assert.ok(rows.every(row => row.title.length <= 24 && (row.description ?? '').length <= 72) && interactive.action.button.length <= 20);
+  assert.deepEqual([rows[0].description, rows[1].description, rows[2].description], ['Lotus Cafe', undefined, 'A very long company name, Bengaluru']);
+  assert.equal(interactive.body.text, 'Found 1 promise\n\nWho is this from?');
+  assert.deepEqual(readWhoPick(rows[0].id), { inboxId: id(99), customerId: id(11) });
+  assert.deepEqual(readWhoPick(rows[9].id), { inboxId: id(99), customerId: null });
+  assert.equal(readWhoPick('from:x:y'), null);
+  assert.equal(askWhoList('Found', id(99), { customers: [], open: [] }), null);
 });

@@ -1213,3 +1213,4 @@ body :is(button,a):is(.primary,.outline,.danger,.plain){min-height:36px}
 .save-bar{bottom:calc(60px + env(safe-area-inset-bottom));margin-inline:-4.4%;padding-inline:4.4%}
 .live-work:has(.save-bar)~.toast-wrap,.live-work:has(+.orma-chat)~.toast-wrap,.live-work~.orma-chat~.toast-wrap{top:72px}
 }
+body .found-short button{flex:none}

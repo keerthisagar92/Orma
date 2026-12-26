@@ -294,6 +294,8 @@ CREATE TABLE IF NOT EXISTS orma_inbox (
   found jsonb,
   created_at timestamptz NOT NULL DEFAULT now()
 );
+-- Who the owner said it is from, when the message names nobody.
+ALTER TABLE orma_inbox ADD COLUMN IF NOT EXISTS customer_id uuid REFERENCES orma_customers(id) ON DELETE CASCADE;
 CREATE INDEX IF NOT EXISTS orma_inbox_user ON orma_inbox (user_id, created_at);
 
 -- Owner data is read and written as orma_app, which only ever sees the current owner's rows.
@@ -1238,7 +1240,7 @@ export async function createPlanner(databaseUrl, openai, { perPerson, perDay, sp
           scopeSql,
           // What is different from what was first agreed. A part that was included from the start is not a change.
           `SELECT * FROM (${scopeChangesSql} UNION ALL ${promiseChangesSql} WHERE e.kind IN ('moved', 'closed')) story WHERE info <> '/included' ORDER BY at DESC LIMIT 200`,
-          "SELECT id, text, found, created_at FROM orma_inbox WHERE created_at > now() - interval '7 days' ORDER BY created_at LIMIT 50",
+          "SELECT id, text, found, customer_id, created_at FROM orma_inbox WHERE created_at > now() - interval '7 days' ORDER BY created_at LIMIT 50",
         ]) results.push((await client.query(sql)).rows);
         return results;
       });
@@ -1381,10 +1383,20 @@ export async function createPlanner(databaseUrl, openai, { perPerson, perDay, sp
       return (await pool.query(
         'SELECT id, agreed_at IS NOT NULL AND notice_version = $2 AS agreed FROM orma_users WHERE wa_number = $1', [number, noticeVersion])).rows[0] ?? null;
     },
+    // Returns null when this message was already saved.
     async saveInbox(userId, { waId, text, found }) {
       return (await asUser(userId, client => client.query(
-        'INSERT INTO orma_inbox (id, user_id, wa_id, text, found) VALUES ($1, $2, $3, $4, $5) ON CONFLICT (wa_id) DO NOTHING',
-        [randomUUID(), userId, waId, text, found && JSON.stringify(found)]))).rowCount === 1;
+        'INSERT INTO orma_inbox (id, user_id, wa_id, text, found) VALUES ($1, $2, $3, $4, $5) ON CONFLICT (wa_id) DO NOTHING RETURNING id',
+        [randomUUID(), userId, waId, text, found && JSON.stringify(found)]))).rows[0]?.id ?? null;
+    },
+    // Row security hides other owners' customers, so only this owner's can be chosen. Returns null when either is gone.
+    async setInboxCustomer(userId, id, customerId) {
+      return asUser(userId, async client => {
+        const customer = customerId && (await client.query('SELECT name, company FROM orma_customers WHERE id = $1', [customerId])).rows[0];
+        if (customerId && !customer) return null;
+        const saved = await client.query('UPDATE orma_inbox SET customer_id = $2 WHERE id = $1 RETURNING id', [id, customerId]);
+        return saved.rows[0] ? { name: customer ? [customer.name, customer.company].filter(Boolean).join(', ') : null } : null;
+      });
     },
     async doneInbox(userId, id) {
       return (await asUser(userId, client => client.query('DELETE FROM orma_inbox WHERE id = $1', [id]))).rowCount === 1;

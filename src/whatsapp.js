@@ -36,6 +36,8 @@ export function extractIncomingMessages(payload) {
         } else if (msg.type === 'audio' && typeof msg.audio?.id === 'string') {
           const mime = (msg.audio.mime_type ?? 'audio/ogg').split(';')[0].trim();
           out.push({ id: msg.id, from: msg.from, kind: 'audio', mediaId: msg.audio.id, mimeType: mime });
+        } else if (msg.type === 'interactive' && typeof msg.interactive?.list_reply?.id === 'string') {
+          out.push({ id: msg.id, from: msg.from, kind: 'pick', row: msg.interactive.list_reply.id });
         }
       }
     }
@@ -59,6 +61,34 @@ export function formatAddReply({ deal, name, company, title }, { appUrl, transcr
     '', ...waiting(appUrl),
   ].join('\n');
 }
+
+// WhatsApp does not say who wrote a forwarded message, and customers rarely sign their name. read: null when it was not read.
+export const namesNobody = read => {
+  const items = read && [...read.promises, ...read.details];
+  return !items || (items.length > 0 && !items.some(nameOf));
+};
+
+const cut = (text, most) => (text.length > most ? text.slice(0, most - 1) + '…' : text);
+
+// Meta allows ten rows, with 24 characters in a title and 72 in a description. Each row carries the message it answers for.
+export function askWhoList(text, inboxId, { customers, open }) {
+  if (!customers.length) return null;
+  const order = [...new Set([...open.map(promise => promise.customer_id), ...customers.map(customer => customer.id)])];
+  const rows = order.map(id => customers.find(customer => customer.id === id)).filter(Boolean).slice(0, 9).map(({ id, name, company }) => {
+    const [title, full] = [cut(name ?? company, 24), [name, company].filter(Boolean).join(', ')];
+    const below = title === name ? company : full;
+    return { id: `from:${inboxId}:${id}`, title, ...(below && below !== title && { description: cut(below, 72) }) };
+  });
+  rows.push({ id: `from:${inboxId}:else`, title: 'Someone else', description: 'New, or not in this list' });
+  return { type: 'interactive', interactive: { type: 'list', body: { text: `${text}\n\nWho is this from?` }, action: { button: 'Choose customer', sections: [{ title: 'Your customers', rows }] } } };
+}
+
+export function readWhoPick(row) {
+  const [, inboxId, customerId] = row.match(/^from:([0-9a-f-]{36}):([0-9a-f-]{36}|else)$/) ?? [];
+  return inboxId ? { inboxId, customerId: customerId === 'else' ? null : customerId } : null;
+}
+
+export const formatPickReply = (name, { appUrl }) => `${name ? `Got it, from ${name}.` : 'OK. Add who it is from when you review it.'} It is waiting on your Orma Home page:\n${link(appUrl, 'home')}`;
 
 const newsWords = { kept: 'done', closed: 'no longer needed' };
 
