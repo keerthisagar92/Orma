@@ -57,8 +57,11 @@ await suggest('What is still open?').click();await page.waitForFunction(()=>/Sti
 await chat.getByLabel('About').selectOption({label:'Everything'});assert.equal(await chat.getByLabel('About').inputValue(),'');await click('Minimize chat');
 async function tell(text){await nav('Home');await page.getByLabel('Your update').fill(text);await click('Review update')}
 const bar=page.locator('.save-bar'),saved=()=>bar.waitFor({state:'detached'});
+// What the customer promised is finished by them, so Home and their page say “They did it”. The owner's own promises say “Done”.
+await nav('Home');await page.locator('.priority').first().waitFor();
+assert.deepEqual([...new Set(await page.locator('.quick-done').allInnerTexts())].sort(),['Done','They did it']);await fits();
 // The first tap on Done can be put back.
-await nav('Home');await page.locator('.priority').first().waitFor();const rows=await page.locator('.priority').count();
+const rows=await page.locator('.priority').count();
 await page.locator('.quick-done').first().click();await see(/^Done: /);assert.ok(await page.locator('.priority').count()<=rows);
 await page.locator('.toast.undo').click();await see('Undone. It is open again.');
 // Two promises and one finished task are saved with one tap.
@@ -89,7 +92,7 @@ await see('Saved customer: Meera Nair, Willow House');await chat.waitFor({state:
 // A follow-up is drafted and waits for the owner, and one tap moves the date.
 await nav('Customers');await page.locator('.row').filter({hasText:'Meera Nair'}).first().click();
 const wait=page.locator('.promise').filter({has:page.getByRole('heading',{name:'Send measurements'})});
-await wait.getByRole('button',{name:/^More/}).click();await wait.getByRole('button',{name:'No longer needed'}).waitFor();assert.equal(await page.getByText(/^(Ask about this|See what happens|Share with customer|Make private|Pause assistant|Add a part)/).count(),0);await wait.getByLabel('Draft message (not sent)').waitFor();await wait.getByRole('button',{name:'I sent it'}).click();await wait.getByText(/You sent this/).waitFor();
+await wait.getByRole('button',{name:/^More/}).click();await wait.getByRole('button',{name:'No longer needed'}).waitFor();assert.equal(await page.getByText(/^(Ask about this|See what happens|Share with customer|Make private|Pause assistant|Add a part)/).count(),0);await wait.getByLabel('Draft message (not sent)').waitFor();assert.equal(await wait.getByRole('button',{name:/^They did it/}).innerText(),'They did it');await wait.getByRole('button',{name:'I sent this message',exact:true}).click();await wait.getByText(/You sent this/).waitFor();
 await wait.getByRole('button',{name:/^Move date/}).click();await wait.getByRole('button',{name:'In 2 days'}).click();await see(/^Moved to/);await fits();
 // Buttons look small, but on a phone the area that takes the tap is still 44px. One solid button a screen.
 const sizes=await page.locator('main button:is(.primary,.outline,.plain)').evaluateAll(list=>list.filter(el=>el.getClientRects().length).map(el=>[el.innerText,el.classList.contains('primary'),el.offsetHeight,parseFloat(getComputedStyle(el,'::after').height)||el.offsetHeight]));

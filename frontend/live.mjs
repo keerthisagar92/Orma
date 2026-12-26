@@ -84,6 +84,9 @@ export function chatSubject(saved, { promiseId, dealId, customerId }) {
     others: saved.promises.filter(item => item.customer_id === customer.id && isOpen(item)).length > 1 };
 }
 
+// A customer's promise is finished when they did it, not when the owner has followed up.
+export const doneLabel = owedBy => (owedBy === 'customer' ? 'They did it' : 'Done');
+
 export function livePriorities({ customers, deals, promises, nextSteps, messages = [] }, today) {
   const rows = [];
   for (const message of messages) {
@@ -117,7 +120,7 @@ export function livePriorities({ customers, deals, promises, nextSteps, messages
       completed: promise.after_id && promise.after_status === 'kept' && promise.after_text,
       unlocks: waiting?.promise_text
     });
-    rows.push({ rank, label, action: promise.promise_text, ...context, due, id: promise.customer_id, customerId: promise.customer_id, dealId: promise.deal_id, promiseId: promise.id, name: promise.customer_name });
+    rows.push({ rank, label, action: promise.promise_text, ...context, due, id: promise.customer_id, customerId: promise.customer_id, dealId: promise.deal_id, promiseId: promise.id, done: doneLabel(promise.owed_by), name: promise.customer_name });
   }
   for (const deal of deals) {
     if (deal.status === 'needs_you' && deal.why.startsWith('No news')) {

@@ -58,7 +58,7 @@ export function Brief({rows,open,done}) {
         <span><strong>{r.name} · {r.action}</strong><em>{r.ready && <b className="ready-label">Ready to proceed</b>}{r.reason}</em></span>
         <span>{r.due && date(r.due).slice(0,-5)} <ChevronRight size={16}/></span>
       </button>
-      {canFinish(r) && <button className="outline quick-done" disabled={busy} aria-label={"Mark as done: "+r.action} onClick={async()=>{setBusy(true);await done(r);setBusy(false)}}>Done<Check/></button>}</div>)}
+      {canFinish(r) && <button className="outline quick-done" disabled={busy} aria-label={r.done+": "+r.action} onClick={async()=>{setBusy(true);await done(r);setBusy(false)}}>{r.done}<Check/></button>}</div>)}
     {!shown.length && <p>{rows.length?"Nothing in this view.":"No open promises. Type what you agreed in the box above."}</p>}
     {shown.length>4 && <button className="plain" onClick={()=>expand(!expanded)}>{expanded?"Show fewer":"Show all "+shown.length}</button>}
   </section>;

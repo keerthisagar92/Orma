@@ -49,7 +49,7 @@ const assert=require('node:assert/strict');
  await measurements.getByRole('button',{name:'In 2 days'}).click();
  await p.getByText(/^Moved to/).waitFor();
  assert.match(await p.locator('.customer-note').first().innerText(),/Moved .* → .*Send measurements/);
- await measurements.getByRole('button',{name:/^Mark as done/}).click();
+ await measurements.getByRole('button',{name:'They did it: Send measurements',exact:true}).click();
  await p.getByText('Done: “Send measurements”.').waitFor();
  await nav('Home');
  assert.equal(await p.locator('.rank5').count(),0);

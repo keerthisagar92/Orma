@@ -8,7 +8,7 @@ import { ChevronDown, ArrowLeft, ArrowRight, BookOpen, Brain, Check, ChevronRigh
 import { BusinessDetails } from "./business.jsx";
 import { App, Brief, Composer, Elephant, Feedback, GuideDialog, OrmaChat, Site, TestDate, Week } from "./app.jsx";
 import { matchCustomers } from "../src/deals.js";
-import { call, chatSubject, clock, day, dealTitle, groupByCustomer, isoDay, isDoubtful, isOpen, livePriorities, messageWords, nameOf, planUse, reviewScore, shortDay, when } from "./live.mjs";
+import { call, chatSubject, clock, day, dealTitle, doneLabel, groupByCustomer, isoDay, isDoubtful, isOpen, livePriorities, messageWords, nameOf, planUse, reviewScore, shortDay, when } from "./live.mjs";
 import { industries } from "./industries.mjs";
 import { currentPush, disablePush, enablePush, pushSupport } from "./push.mjs";
 import { maskDetails } from "../public/mask.js";
@@ -225,7 +225,7 @@ function PromiseCard({ promise }) {
       {step.check_at && !step.is_sample && step.sent_at && <CalendarLink title={step.deal_title} dueAt={step.check_at}/>}
     </section>}
     <div className="actions">
-      {open && <Act label={`Mark as done: ${promise.promise_text}`} icon={<Check/>} run={() => markDone(promise.id, promise.promise_text)}>Done</Act>}
+      {open && <Act label={`${doneLabel(promise.owed_by)}: ${promise.promise_text}`} icon={<Check/>} run={() => markDone(promise.id, promise.promise_text)}>{doneLabel(promise.owed_by)}</Act>}
       {open && promise.is_sample && promise.due_at && (!step || step.check_at) && <Act run={async () => { await call("/api/samples/jump", { promiseId: promise.id }); return "Jumped ahead. Review the next step above."; }}>{!step ? "Jump to due date" : step.sent_at ? "Jump 2 days (no reply)" : "Jump to next check"}</Act>}
       {open && toggle("move", "Move date")}
       {toggle("more", "More")}
@@ -490,7 +490,7 @@ function DraftMessage({ step }) {
   return <><label>Draft message (not sent)<textarea maxLength={1000} value={text} onChange={event => setText(event.target.value)}/></label>
     <Hint>{saved.style_edits > 1 ? "Written in the style of messages you reworded before. Edit it here, so Orma keeps learning." : "Edit it here before you send it, so Orma learns how you write."}</Hint>
     <div className="actions">{text.trim() && <a className="outline" target="_blank" rel="noopener" href={"https://wa.me/?text=" + encodeURIComponent(text.trim())}>Open in WhatsApp</a>}
-      <Act run={async () => `Saved as sent. Orma checks again on ${day((await call("/api/next-steps/sent", { stepId: step.id, message: text })).checkAt)}.`}>I sent it</Act></div></>;
+      <Act run={async () => `Saved as sent. Orma checks again on ${day((await call("/api/next-steps/sent", { stepId: step.id, message: text })).checkAt)}.`}>I sent this message</Act></div></>;
 }
 
 // What is part of the work now. Changing a part keeps the old state in the history.
