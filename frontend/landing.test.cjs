@@ -49,12 +49,12 @@ await page.reload();await click('Try the demo');await click('Explore Orma');
 // Ask Orma follows what is open, and keeps suggesting after each answer.
 const chat=page.locator('.orma-chat'),suggest=name=>chat.getByRole('button',{name,exact:true}),last=()=>chat.locator('.exchange').last().innerText();
 const nav=name=>page.locator('nav').getByText(name).click(),see=text=>page.getByText(text).first().waitFor();
-await click('Ask Orma');assert.equal(await page.locator('.chat-about').count(),0);
+await click('Ask Orma');assert.equal(await chat.getByLabel('About').inputValue(),'');
 await suggest('What should I do next and why?').click();await chat.locator('.exchange').first().waitFor();await page.waitForFunction(()=>/Start here/.test(document.querySelector('.exchange').innerText));
 await click('Minimize chat');await nav('Customers');await page.locator('.row').filter({hasText:'Meera Nair'}).first().click();
-await click('Ask Orma');assert.match(await page.locator('.chat-about').innerText(),/Meera Nair/);
+await click('Ask Orma');assert.match(await chat.getByLabel('About').locator('option:checked').innerText(),/^Meera Nair/);
 await suggest('What is still open?').click();await page.waitForFunction(()=>/Still open/.test([...document.querySelectorAll('.exchange')].at(-1).innerText));assert.doesNotMatch(await last(),/Arun|Leela|Dev/);
-await suggest('Ask about everything').click();assert.equal(await page.locator('.chat-about').count(),0);await click('Minimize chat');
+await chat.getByLabel('About').selectOption({label:'Everything'});assert.equal(await chat.getByLabel('About').inputValue(),'');await click('Minimize chat');
 async function tell(text){await nav('Home');await page.getByLabel('Update or question').fill(text);await click('Review update')}
 const bar=page.locator('.save-bar'),saved=()=>bar.waitFor({state:'detached'});
 // The first tap on Done can be put back.
@@ -73,10 +73,10 @@ await page.locator('.review [name="p0.text"]').last().fill('Send the drawings');
 await tell('Meera asked for a quote by Friday, please draft a reply.');await see('They asked: Send a quote');await see(/can’t draft a reply/);
 await page.getByLabel('Yes, I will').check();assert.equal(await page.getByLabel('What',{exact:true}).inputValue(),'Send a quote');assert.ok(await page.getByLabel('Due date',{exact:true}).inputValue());await click('Save');await saved();
 await tell('Rohan visited the showroom');await see(/fixed rules/);
-// A due date can be tried early. The follow-up waits for the owner, and one tap moves the date.
+// A follow-up is drafted and waits for the owner, and one tap moves the date.
 await nav('Customers');await page.locator('.row').filter({hasText:'Meera Nair'}).first().click();
 const wait=page.locator('.promise').filter({has:page.getByRole('heading',{name:'Send measurements'})});
-assert.equal(await page.getByRole('button',{name:/^Ask about this$/}).count(),0);await wait.getByRole('button',{name:/^More/}).click();await wait.getByRole('button',{name:/^See what happens/}).click();await wait.getByLabel('Draft message (not sent)').waitFor();await wait.getByRole('button',{name:'I sent it'}).click();await wait.getByText(/You sent this/).waitFor();
+await wait.getByRole('button',{name:/^More/}).click();await wait.getByRole('button',{name:'No longer needed'}).waitFor();assert.equal(await page.getByText(/^(Ask about this|See what happens|Share with customer|Make private|Pause assistant|Add a part)/).count(),0);await wait.getByLabel('Draft message (not sent)').waitFor();await wait.getByRole('button',{name:'I sent it'}).click();await wait.getByText(/You sent this/).waitFor();
 await wait.getByRole('button',{name:/^Move date/}).click();await wait.getByRole('button',{name:'In 2 days'}).click();await see(/^Moved to/);await fits();
 // Buttons look small, but on a phone the area that takes the tap is still 44px. One solid button a screen.
 const sizes=await page.locator('main button:is(.primary,.outline,.plain)').evaluateAll(list=>list.filter(el=>el.getClientRects().length).map(el=>[el.innerText,el.classList.contains('primary'),el.offsetHeight,parseFloat(getComputedStyle(el,'::after').height)||el.offsetHeight]));
@@ -84,7 +84,9 @@ assert.ok(sizes.length>5);for(const [name,,height,tap] of sizes)assert.ok(height
 if(page.viewportSize().width<=850)for(const [name,,,tap] of sizes)assert.ok(tap>=42,name+' tap area '+tap);
 assert.equal(sizes.filter(size=>size[1]).length,1);
 // The customer's side, and their answer coming back.
-await page.getByText(/^Share a page with/).click();await click('Create the link');await click('Preview shared page');await page.getByRole('heading',{name:'Hi, Meera'}).waitFor();await fits();
+// Promises are chosen for the page in the same place as its link.
+await page.getByText(/^Share a page with/).click();const tick=page.getByRole('checkbox',{name:/^Call Meera/});assert.ok(!await tick.isChecked());await tick.check();await see('Saved. Your customer can see this promise on the page.');assert.ok(await tick.isChecked());await fits();
+await click('Create the link');await click('Preview shared page');await page.getByRole('heading',{name:'Hi, Meera'}).waitFor();await see('Call Meera');await fits();
 await click('Yes, go ahead');await see(/Waiting for Anu/);await page.getByRole('button',{name:/^Back to/}).click();await click('Record their yes');await see('Saved. This deal is in progress.');
 // A reply saved once is offered again for a similar question.
 const ask=page.locator('article').filter({hasText:'Does the quote include installation?'});await ask.getByLabel('Your reply').fill('Yes, installation is included.');await ask.getByRole('button',{name:'I have answered this'}).click();await see(/Orma will use this reply/);

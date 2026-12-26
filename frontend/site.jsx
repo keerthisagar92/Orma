@@ -4,7 +4,7 @@ import {AddForm, Directory} from "./companies.jsx";
 import {readAddRequest} from "./promise-draft.js";
 import React, { useContext, useEffect, useRef, useState } from "react";
 import { motion, MotionConfig } from "motion/react";
-import { ChevronDown, ArrowLeft, ArrowRight, BookOpen, Brain, Check, ChevronRight, Eye, House, Lock, MessageCircle, Mic, Plus, Send, UserRound, Users } from "lucide-react";
+import { ChevronDown, ArrowLeft, ArrowRight, BookOpen, Brain, Check, ChevronRight, Eye, House, MessageCircle, Mic, Plus, Send, UserRound, Users } from "lucide-react";
 import { BusinessDetails } from "./business.jsx";
 import { App, Brief, Composer, Elephant, firstExample, Feedback, GuideDialog, OrmaChat, Site, TestDate, Week } from "./app.jsx";
 import { call, chatSubject, clock, day, dealTitle, groupByCustomer, isoDay, isDoubtful, isOpen, livePriorities, messageWords, nameOf, planUse, reviewScore, shortDay, when } from "./live.mjs";
@@ -159,10 +159,6 @@ function CalendarLink({ title, dueAt, dueTime }) {
   })}>Add to Google Calendar</a>;
 }
 
-const Jump = ({ id, date }) => <Act run={async () => {
-  const { pretendDate } = await call("/api/samples/jump", { promiseId: id });
-  return `Pretend date: ${day(pretendDate)}. Nothing was sent.`;
-}}>See what happens on {day(date)}</Act>;
 
 function historyText(history) {
   const counts = [[history?.kept_on_time, "kept on time"], [history?.kept_late, "kept late"], [history?.date_changes, "moved to a new date"], [history?.cancelled, "cancelled"]]
@@ -237,9 +233,7 @@ function PromiseCard({ promise }) {
     {panel === "more" && <div className="promise-options">
       {open && <><LinkPromise promise={promise}/>
         <div className="actions">
-          {promise.is_sample ? (step ? step.check_at : promise.due_at) && <Jump id={promise.id} date={step ? step.check_at : promise.due_at}/>
-            : promise.due_at && <CalendarLink title={promise.deal_title} dueAt={promise.due_at} dueTime={promise.due_time}/>}
-          <Act icon={promise.is_shared ? <Lock/> : <Eye/>} run={async () => { await call("/api/promises/share", { promiseId: promise.id, shared: !promise.is_shared }); return promise.is_shared ? "Saved. This promise is private." : "Saved. Your customer can see this promise if you share the page."; }}>{promise.is_shared ? "Make private" : "Share with customer"}</Act>
+          {!promise.is_sample && promise.due_at && <CalendarLink title={promise.deal_title} dueAt={promise.due_at} dueTime={promise.due_time}/>}
           <Act run={async () => { await result({ result: "closed" }); return "Closed. Orma will stop following up on this."; }}>No longer needed</Act></div></>}
       <Act cl="danger" ask="Delete this promise for good?" run={async () => { await call("/api/promises/delete", { promiseId: promise.id }); return "Promise deleted. The change is saved."; }}>Delete</Act>
     </div>}
@@ -302,6 +296,8 @@ function Home() {
 
     {!saved.business && <article className="setup-reminder"><h2>Finish setting up your business</h2><p>Add your business name and services so Orma can personalise your workspace and draft more useful replies.</p>
       <button type="button" className="outline" onClick={() => go("#business")}>Set up my business<ArrowRight/></button></article>}
+    {saved.business && !saved.business.services && !saved.business.area && !saved.business.hours && <article className="setup-reminder"><h2>Add your services and hours</h2><p>Orma uses them to draft replies to common questions.</p>
+      <button type="button" className="outline" onClick={() => go("#business")}>Add details<ArrowRight/></button></article>}
     {!fresh && <Week items={week} today={today}/>}
     </div>
   </>;
@@ -347,7 +343,7 @@ function Add({ id, start: request }) {
   }
   return <AddForm newDeal={newDeal} customers={saved.customers} customer={customer} start={request?.start} save={save} asUpdate={request && (() => startUpdate(request.text, "owner"))}
     price={<PriceInputs label="Price (optional)"/>}
-    sample={<label className="check"><input type="checkbox" name="sample"/> This is made up. Let me jump ahead to the due dates.</label>}/>;
+    sample={<label className="check"><input type="checkbox" name="sample"/> This is made up. I’m only trying Orma.</label>}/>;
 }
 
 // What a customer sent from the shared page. Nothing changes until the owner chooses.
@@ -370,14 +366,32 @@ function PageMessage({ message }) {
     </div></article>;
 }
 
+// One promise on the shared page or off it.
+function ShareTick({ promise }) {
+  const { changed } = useContext(Live);
+  const [busy, setBusy] = useState(false);
+  async function set(shared) {
+    setBusy(true);
+    try {
+      await call("/api/promises/share", { promiseId: promise.id, shared });
+      await changed(shared ? "Saved. Your customer can see this promise on the page." : "Saved. This promise is private.");
+    } catch (problem) {
+      await changed(problem.message);
+    }
+    setBusy(false);
+  }
+  return <label className="check"><input type="checkbox" checked={promise.is_shared} disabled={busy} onChange={event => set(event.target.checked)}/> {promise.promise_text}</label>;
+}
+
 function ShareBox({ deal, promises }) {
   const { saved, me } = useContext(Live);
   const change = (action, text) => async () => { await call("/api/shares/change", { dealId: deal.id, action }); return text; };
   const shared = promises.filter(promise => promise.is_shared && promise.status !== "closed").length;
   const url = deal.share && `${location.origin}/p/${deal.share.token}`;
   return <details className="share"><summary>Share a page with this customer{deal.share && (deal.share.paused ? " (paused)" : " (on)")}</summary>
-    <p>They see your name, your business, this deal’s title and price, and the promises you chose to share ({shared} now). They can reply, but nothing changes until you confirm it.</p>
-    {!deal.value_text && !shared && <p><strong>Nothing to agree to yet.</strong> Add a price or share a promise first, and your customer can say yes or no.</p>}
+    <p>They see your name, your business, this deal’s title and price, and the promises you tick below ({shared} now). They can reply, but nothing changes until you confirm it.</p>
+    {promises.filter(promise => isOpen(promise) || (promise.is_shared && promise.status !== "closed")).map(promise => <ShareTick key={promise.id} promise={promise}/>)}
+    {!deal.value_text && !shared && <p><strong>Nothing to agree to yet.</strong> Add a price or tick a promise first, and your customer can say yes or no.</p>}
     {!saved.business ? <button type="button" className="outline" onClick={() => go("#business")}>Add your name and business first<ArrowRight/></button>
       : !deal.share ? <Act icon={<Send/>} run={change("on", "Saved. The link is ready.")}>Create the link</Act> : <>
         {me.demo ? <Hint>In the real app you get a link to send on WhatsApp. In the demo, open the page here and reply as the customer.</Hint> : <label>Link<input readOnly value={url} onFocus={event => event.target.select()}/></label>}
@@ -442,12 +456,11 @@ function Scope({ deal }) {
       setError(problem.message);
     }
   }
-  return <div className="scope">{!!deal.scope.length && <h3>Parts of this work</h3>}
+  return !!deal.scope.length && <div className="scope"><h3>Parts of this work</h3>
     {deal.scope.map(part => <label key={part.item}><span>{part.item}</span><select value={part.state} onChange={event => save(part.item, event.target.value || null)}>
       {Object.entries(scopeNames).map(Option)}<option value="">Remove from this list</option></select></label>)}
     {error && <p className="error" role="alert">{error}</p>}
-    <details><summary>Add a part of the work</summary><Fill label="Add" save={async read => { await call("/api/deals/scope", { dealId: deal.id, item: read("item"), state: "included" }); return "Saved."; }}>
-      <label>Part, such as Wardrobes<input name="item" required maxLength={60}/></label></Fill></details></div>;
+  </div>;
 }
 
 function Changes({ id }) {
@@ -468,13 +481,12 @@ function PriceInputs({ label, at = "", text, amount }) {
 }
 
 function DealCard({ deal }) {
-  const { saved, askAbout } = useContext(Live);
+  const { saved } = useContext(Live);
   const promises = saved.promises.filter(promise => promise.deal_id === deal.id);
   const finished = promises.filter(promise => !isOpen(promise));
   const outcome = (label, value, message, ask) => <Act ask={ask} run={async () => { await call("/api/deals/outcome", { dealId: deal.id, outcome: value }); return message; }}>{label}</Act>;
   return <section className="deal"><div className="section-heading"><h2>{dealTitle(deal)}</h2><Pill deal={deal}/></div>
     {deal.value_text && <p>{priceLabel(deal.value_text, deal.value_amount)}</p>}<Hint>Why: {deal.why}</Hint>
-    <button type="button" className="plain" onClick={() => askAbout({ dealId: deal.id })}>Ask about this deal<MessageCircle/></button>
     <Scope deal={deal}/>
     {saved.messages.filter(message => message.deal_id === deal.id).map(message => <PageMessage key={message.id} message={message}/>)}
     {promises.filter(isOpen).map(promise => <PromiseCard key={promise.id} promise={promise}/>)}
@@ -545,7 +557,7 @@ function Customer({ id, part }) {
   const tab = ["history", "knows"].includes(part) ? part : "now";
   return <>
     <header className="customer-heading"><Avatar customer={customer}/><div>{customer.name && customer.company && <small>{customer.company}</small>}<h1 tabIndex={-1}>{customer.name ?? customer.company}</h1></div><NewUpdateButton/></header>
-    {customer.is_sample && <Hint>Made up, so you can jump ahead to due dates.</Hint>}
+    {customer.is_sample && <Hint>Made up, for trying Orma.</Hint>}
     <div className="customer-tabs" role="group" aria-label="Customer views">{[["now", "Now"], ["history", "History"], ["knows", "What Orma knows"]].map(([key, label]) =>
       <button key={key} aria-pressed={tab === key} onClick={() => go(`#customer/${id}/${key}`)}>{tab === key && <span className="view-selection"/>}<span>{label}</span></button>)}</div>
     {tab === "history" ? <History id={id}/> : tab === "knows" ? <>
@@ -565,8 +577,8 @@ function Customer({ id, part }) {
       {customer.details.filter(detail => detail.kind === "question" && !detail.resolved_at).map(detail => <DetailCard key={detail.id} detail={detail}/>)}
       {deals.map(deal => <DealCard key={deal.id} deal={deal}/>)}{!deals.length && <p>No deals yet.</p>}
       <div className="actions"><button type="button" className="outline" onClick={() => go(`#add/${id}`)}>New deal<Plus/></button></div>
-      <Act run={async () => { await call("/api/customers/pause", { customerId: id, paused: !customer.drafts_paused }); return customer.drafts_paused ? "Saved. Orma will draft messages again." : "Saved. Orma will not draft messages for this customer."; }}>{customer.drafts_paused ? "Resume assistant" : "Pause assistant"}</Act>
-      <Hint>{customer.drafts_paused ? "Paused. You still get reminders, without drafted messages." : "Pausing stops drafted messages for this customer. Reminders still appear."}</Hint>
+      {customer.drafts_paused && <><Act run={async () => { await call("/api/customers/pause", { customerId: id, paused: false }); return "Saved. Orma will draft messages again."; }}>Resume assistant</Act>
+        <Hint>Paused. You still get reminders, without drafted messages.</Hint></>}
     </>}
   </>;
 }
@@ -582,11 +594,11 @@ function Business() {
   const mine = saved.business ?? {};
   const [sector, setSector] = useState(mine.industry ?? "");
   const text = (name, label, placeholder, required, max = 200) => <label>{label}<input name={name} required={required} maxLength={max} placeholder={placeholder} defaultValue={mine[name] ?? ""}/></label>;
-  return <><h1 tabIndex={-1}>{first?"Let’s set up your business":"Your business"}</h1><p>Your name and business appear on pages you share. Services, area and hours become saved answers in Settings.</p>
+  return <><h1 tabIndex={-1}>{first?"Let’s set up your business":"Your business"}</h1><p>Your name and business appear on pages you share. {first?"You can add your services and hours later.":"Services, area and hours become saved answers in Settings."}</p>
     <Fill cl="primary" label={first?"Save and continue":"Save"} save={async read => { await call("/api/business/save", Object.fromEntries(["owner", "name", "industry", "services", "area", "hours"].map(name => [name, read(name)]))); finishSetup(); return "Business profile saved."; }}>
       {text("owner", "Your name", "e.g. Priya", true, 60)}{text("name", "Business name", "e.g. Cedar Studio", true, 60)}
       <label>Industry<select name="industry" required value={sector} onChange={event => setSector(event.target.value)}><option value="" disabled>Choose your industry</option>{[...industries.map(item => item.name), "Other"].map(name => Option([name, name]))}</select></label>
-      <BusinessDetails industry={sector} saved={mine}/></Fill></>;
+      {!first && <BusinessDetails industry={sector} saved={mine}/>}</Fill></>;
 }
 
 const quoted = list => list.slice(0, 3).map(text => `“${text}”`).join(", ");
@@ -862,7 +874,7 @@ function NewUpdate({ start }) {
       <label>Who is it about?<select value={form.customerId} onChange={event => set({ customerId: event.target.value })}><option value="">Let Orma work it out</option>{saved.customers.map(customer => Option([customer.id, nameOf(customer)]))}</select></label>
       {me.voice && <><label>Language for voice notes<select value={language} onChange={event => setLanguage(event.target.value)}>{languages.map(Option)}</select></label>
         <Hint>{me.demo ? "Use made-up details. Your browser may process speech online." : "Use made-up details in voice notes. Sarvam AI turns them into text, and may keep recordings and use them to improve its AI."}</Hint></>}
-      <label className="check"><input type="checkbox" checked={form.isSample} onChange={event => set({ isSample: event.target.checked })}/> This is made up. Let me jump ahead to the due dates.</label>
+      <label className="check"><input type="checkbox" checked={form.isSample} onChange={event => set({ isSample: event.target.checked })}/> This is made up. I’m only trying Orma.</label>
     </details>
     <div ref={results} className="results"><p role="status">{status}</p>
       {found && <React.Fragment key={found.at}>
@@ -962,9 +974,8 @@ export function Workspace({ me: person, signedOut }) {
     document.querySelector("main h1")?.focus({ preventScroll: true });
   }, [place]);
 
-  // What the chat is about: a promise or deal the owner chose, the open customer, or everything.
+  // What the chat is about: the customer or deal chosen in the chat, the open customer, or everything.
   const [chosen, setChosen] = useState(null);
-  const askAbout = target => { setChosen(target); setChatOpen(true); };
   const about = saved && chatSubject(saved, chosen ?? (route[0] === "customer" ? { customerId: route[1] } : {}));
   const chatRows = saved ? livePriorities(saved, isoDay(Date.now())).filter(row => !about || row[about.field] === about.id) : [];
   async function ask(text,spoken=false) {
@@ -1016,7 +1027,7 @@ export function Workspace({ me: person, signedOut }) {
   // The first business page stands alone. Orma’s own screens come after it.
   const settingUp = name==="business" && firstVisit.current;
   const mood=voice.phase==="Listening"?"listening":voice.phase||pending?"thinking":voice.speaking?"speaking":/saved|done/i.test(message)?"saved":chatOpen && conversation.at(-1)?.summary.endsWith("?")?"curious":"idle";
-  return <Live.Provider value={{ me, saved, changed, dictate, ask, askAbout, startUpdate, startAdd, language, setLanguage, voice,setGuide,previewDate,setPreviewDate,finishSetup,plan,countPlan,first:firstVisit.current }}>
+  return <Live.Provider value={{ me, saved, changed, dictate, ask, startUpdate, startAdd, language, setLanguage, voice,setGuide,previewDate,setPreviewDate,finishSetup,plan,countPlan,first:firstVisit.current }}>
     {!settingUp && <aside className="live-sidebar" data-mood={mood}><span className="brand"><Elephant/>Orma</span><p>{me.email}</p>
       <nav aria-label="Main navigation">{navigation.map(([key, label, Icon]) => {
         const selected = key === name || (key==="account" && ["business","memory"].includes(name)) || (key === "customers" && ["customer","add"].includes(name));
@@ -1034,7 +1045,7 @@ export function Workspace({ me: person, signedOut }) {
       {saved ? <Page key={place + (adding?.text ?? "")} id={id} part={name === "deals" ? id : part} start={name === "add" ? adding : update}/> : <p role="status">{message ? <button className="outline" onClick={load}>Try again</button> : "Loading…"}</p>}
     </div></main>
     {!chatOpen && voice.indicator}
-    {!settingUp && <OrmaChat voice={voice} mood={mood} busy={pending} rows={chatRows} about={about} askAll={() => setChosen({})} open={chatOpen} setOpen={open => { setChatOpen(open); if (open) setChosen(null); }} conversation={conversation} ask={(text, spoken) => startAdd(text) || ask(text, spoken)} question={question} setQuestion={setQuestion} dictate={dictate}
+    {!settingUp && <OrmaChat voice={voice} mood={mood} busy={pending} rows={chatRows} about={about} subjects={(saved?.customers ?? []).flatMap(customer => [{ customerId: customer.id }, ...saved.deals.filter(deal => deal.customer_id === customer.id).map(deal => ({ dealId: deal.id }))]).map(target => ({ target, ...chatSubject(saved, target) }))} choose={setChosen} open={chatOpen} setOpen={open => { setChatOpen(open); if (open) setChosen(null); }} conversation={conversation} ask={(text, spoken) => startAdd(text) || ask(text, spoken)} question={question} setQuestion={setQuestion} dictate={dictate}
       />}
     {guide && <GuideDialog industry={industries.find(item => item.name === saved?.business?.industry) ?? industries[0]} close={() => setGuide(false)}/>}
     <Feedback message={message} clear={setMessage} undo={undo?.text === message ? putBack : null}/>

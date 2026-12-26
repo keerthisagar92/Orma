@@ -329,9 +329,11 @@ export function startDemo({ sample, business, count = () => {} }) {
       const customer = addCustomer(record.name, record.company), amount = readAmount(record.price);
       customer.note = record.note || null;
       const deal = addDeal(customer.id, record.job, rupees(amount), amount);
-      const promises = record.tasks.map(([text, date, theirs, shared]) => addPromise(deal, { text, owed_by: theirs ? "customer" : "owner", due_date: date, shared }));
+      const promises = record.tasks.map(([text, date, theirs, shared]) => addPromise(deal, { text, owed_by: theirs ? "customer" : "owner", due_date: theirs ? isoDay(Date.now()) : date, shared }));
       record.tasks.forEach((task, index) => { promises[index].after_id = promises[record.tasks.findIndex(other => other[0] === task[5])]?.id ?? null; });
       for (const promise of promises) log(customer.id, "promise", promise.owed_by, promise.promise_text);
+      // Due today, so the demo opens with a follow-up already drafted.
+      for (const promise of promises) if (promise.owed_by === "customer") planStep(promise);
       if (record.question) addDetail(customer.id, deal.id, { kind: "question", text: record.question });
     }
   } else saveBusiness(business);

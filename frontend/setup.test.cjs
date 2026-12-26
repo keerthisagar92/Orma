@@ -41,13 +41,17 @@ const assert=require("node:assert/strict");
  await click("Set up my business");
  for(const [key,value] of Object.entries({owner:"Dev",business:"Camera Club"})) await p.locator('[name='+key+']').fill(value);
  await p.locator("[name=industry]").selectOption("Photography");
- // Services, area and hours are chosen, not typed.
+ assert.equal(await p.locator("form :is(input,select):visible").count(),3);
+ await click("Save and continue");await click("Skip guide");
+ await p.getByRole("heading",{name:"Hello, Dev"}).waitFor();
+ // The rest is added later, from the reminder on Home. Services, area and hours are chosen, not typed.
+ await click("Add details");
  await p.getByLabel("Family and portraits").check();await p.getByLabel("Events").check();
  await p.getByLabel("Where do you work?").selectOption("My city and nearby towns");await p.getByLabel("City",{exact:true}).selectOption("Kochi");
  await p.getByLabel("Open days").selectOption("Monday to Saturday");await p.getByLabel("Opens").fill("09:30");await p.getByLabel("Closes").fill("18:00");
- await click("Save and continue");
- await click("Skip guide");
+ await click("Save");
  await p.getByRole("heading",{name:"Hello, Dev"}).waitFor();
+ assert.equal(await p.getByRole("button",{name:"Add details"}).count(),0);
  assert.equal(await p.locator(".brief").count(),0);
  await p.getByLabel("Update or question").fill("I will send Meera a quote tomorrow.");
  await click("Review update");

@@ -5,7 +5,6 @@ import React, { useEffect, useState as state } from "react";
 import { AnimatePresence, motion, MotionConfig, useReducedMotion } from "motion/react";
 import { Minus, BookOpen, ArrowRight, ArrowLeft, Mic, Check, ChevronRight, Send, Eye, EyeOff, MessageCircle } from "lucide-react";
 import {suggestQuestions} from "./ask.mjs";
-import { BusinessDetails } from "./business.jsx";
 // The live site fills this in. Without it, everything here is the made-up demo.
 export const Site=React.createContext(null);
 export const firstExample="Meera will send the measurements on Friday";
@@ -111,7 +110,7 @@ function PromiseExample(){
 import {industries} from "./industries.mjs";
 const money = (n) => n ? "₹" + Number(n).toLocaleString("en-IN") : "Price pending";
 const date = (d) => (/* @__PURE__ */ new Date(d + "T12:00")).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
-export function OrmaChat({open,setOpen,conversation,ask,question,setQuestion,dictate,rows,about,askAll,voice,busy=false,mood=""}) {
+export function OrmaChat({open,setOpen,conversation,ask,question,setQuestion,dictate,rows,about,subjects=[],choose,voice,busy=false,mood=""}) {
   const spoken=React.useRef(false);
   const trigger=React.useRef(null);
   const input=React.useRef(null);
@@ -149,7 +148,8 @@ export function OrmaChat({open,setOpen,conversation,ask,question,setQuestion,dic
         {voice?.controls(reply)}</div>)})}
         {!!conversation.length && !busy && <div className="welcome-chat" role="group" aria-label="Suggested questions">{suggestions}</div>}
       </div>
-      {about && <p className="chat-about"><span>About: <strong>{about.label}</strong></span><button type="button" onClick={()=>{askAll();input.current.focus()}}>Ask about everything</button></p>}
+      {!!subjects.length && <label className="chat-about"><span>About</span><select aria-label="About" value={about?.key??""} disabled={busy} onChange={e=>choose(subjects.find(item=>item.key===e.target.value)?.target??{})}>
+        <option value="">Everything</option>{subjects.map(item=><option key={item.key} value={item.key}>{item.label}</option>)}</select></label>}
       {voice?.indicator}
       <form onSubmit={e=>{e.preventDefault();if(!busy&&!voice?.phase){ask(question,spoken.current);spoken.current=false}input.current.focus()}}>
         <input ref={input} aria-label="Your question" placeholder="Ask a question…" value={question} readOnly={!!voice?.phase} disabled={busy} onChange={e=>{spoken.current=false;setQuestion(e.target.value)}} required/>
@@ -568,8 +568,7 @@ export function App({Workspace}) {
         <option value="" disabled>Choose your industry</option>
         {industries.map(d=><option key={d.name}>{d.name}</option>)}<option>Other</option>
       </select></label>
-      <BusinessDetails industry={sector}/>
-      <p className="hint">Services, location and hours become saved answers in Settings.</p>
+      <p className="hint">You can add your services and hours later.</p>
       <button className="primary">Save and continue <ArrowRight/></button>
     </form>
   </>;

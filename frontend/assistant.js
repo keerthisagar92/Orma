@@ -68,6 +68,6 @@ export function answerAbout(text, { items, rows, record, task, today, date }) {
   if (/^what do they need a reply to/.test(words)) return say(rows.filter(row => row.label === "Reply needed"), "They are waiting for your reply.", "No reply is needed.");
   if (record && /^what is still open/.test(words)) return say(rows, "Still open", "Nothing is open.");
   const named = customer => (" " + words + " ").includes(" " + normalize(customer.name).split(" ")[0] + " ");
-  if (record && !named(record) && items.some(named)) return { summary: "This chat is about " + record.name + ". Choose “Ask about everything” below to ask about someone else." };
+  if (record && !named(record) && items.some(named)) return { summary: "This chat is about " + record.name + ". Choose “Everything” below to ask about someone else." };
   return answerQuestion(text, record ? [record] : items, today, date);
 }

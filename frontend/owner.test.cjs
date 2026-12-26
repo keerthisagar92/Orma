@@ -47,6 +47,8 @@ async function exercise(browser,width){
   await fits();
   // Business details come before Orma's own screens.
   assert.equal(await page.locator('nav,.chat-trigger').count(),0);
+  // Only three things are asked before Home. The rest waits in Settings.
+  assert.equal(await page.locator('form :is(input,select):visible').count(),3);
   await page.locator('[name=owner]').fill('Mira');
   await page.locator('[name=name]').fill('Example');
   await page.locator('[name=industry]').selectOption('Photography');
@@ -144,7 +146,7 @@ async function exercise(browser,width){
   saved.business={owner:'Mira',name:'Example',industry:'Photography'};
   const client=(id,name,company)=>({id,name,company,details:[],memory:[],warnings:[]});
   const deal=(id,customer_id,value_text,value_amount)=>({id,customer_id,title:'Album '+id,status:'closed',outcome:'won',value_text,value_amount,scope:[]});
-  saved.customers=[client('c1','Asha','Sunrise Homes'),client('c2','Ravi','sunrise  homes')];
+  saved.customers=[client('c1','Asha','Sunrise Homes'),{...client('c2','Ravi','sunrise  homes'),drafts_paused:true}];
   saved.deals=[deal('d1','c1','1.2 lakh',120000),deal('d2','c2','INR 500.50',500.5),deal('d3','c2','around 50k',null)];
   await page.goto('http://localhost:9978/?companies=1#customers');
   await click('Companies');
@@ -174,14 +176,19 @@ async function exercise(browser,width){
   // A question from a customer page or a deal says what it is about, and the next one carries the last answer.
   await page.goto('http://localhost:9978/?ask=1#customer/c1');await page.getByRole('heading',{name:'Asha'}).waitFor();
   assert.equal(await page.locator('aside').getByText('New update').count(),0);await button('New update').waitFor();await fits();
-  await click('Ask Orma');await page.locator('.chat-about').getByText('Asha, Sunrise Homes').waitFor();
+  assert.equal(await page.getByText(/^(Pause|Resume) assistant/).count(),0);
+  // Someone paused before the button went away can still be switched back on.
+  await page.goto('http://localhost:9978/?ask=1#customer/c2');await button('Resume assistant').waitFor();
+  await page.goto('http://localhost:9978/?ask=1#customer/c1');await page.getByRole('heading',{name:'Asha'}).waitFor();
+  const about=page.getByLabel('About');
+  await click('Ask Orma');assert.equal(await about.inputValue(),'customer/c1');
   fail=false;asked.length=0;await click('What is still open?');await page.locator('.exchange').getByText('No overdue promises.').waitFor();
   await page.getByLabel('Your question').fill('And after that?');await click('Send question');await page.locator('.exchange').nth(1).getByText('No overdue promises.').waitFor();await fits();
   assert.deepEqual(asked.map(body=>[body.about,body.earlier.length]),[[{customerId:'c1'},0],[{customerId:'c1'},1]]);
-  await click('Minimize chat');await click('Ask about this deal');await page.locator('.chat-about').getByText('Asha, Sunrise Homes · Album d1').waitFor();
+  await about.selectOption({label:'Asha, Sunrise Homes · Album d1'});await fits();
   await click('What is still open?');await page.locator('.exchange').nth(2).getByText('No overdue promises.').waitFor();
   assert.deepEqual([asked[2].about,asked[2].earlier],[{dealId:'d1'},[]]);
-  await click('Ask about everything');await page.getByLabel('Your question').fill('What is due?');await click('Send question');await page.locator('.exchange').nth(3).getByText('No overdue promises.').waitFor();
+  await about.selectOption({label:'Everything'});await page.getByLabel('Your question').fill('What is due?');await click('Send question');await page.locator('.exchange').nth(3).getByText('No overdue promises.').waitFor();
   assert.deepEqual([asked[3].about,asked[3].earlier],[null,[]]);
   assert.deepEqual(errors,[]);
   console.log(width,'owner flow passed');
