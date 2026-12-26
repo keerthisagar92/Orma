@@ -13,13 +13,18 @@ const assert=require('node:assert/strict');
  await p.goto(require('url').pathToFileURL(process.cwd()+'/index.html').href);
 
  await click('Quick guide');
+ await p.waitForTimeout(400);
+ // Opening the guide must not shift the page up, out of reach of scrolling.
+ assert.ok(await p.locator('.turn-page').first().evaluate(el=>el.getBoundingClientRect().top+scrollY>=-1),'The guide is pushed above the page');
  await click('Skip guide');
  await click('Quick guide');
  await click('Pause'); await click('Play'); for(let i=0;i<5;i++) await click('Next');
  await click('Finish');
  await click('Create account');
  await p.getByRole('button',{name:/Continue with Google/}).click();
- await p.waitForSelector('.tour'); await fits(); assert.equal(await p.locator('dialog').count(),0); await click('Skip guide'); await p.getByRole('button',{name:/Try a sample/}).click();
+ // A new account asks about the business first. The guide waits for Home.
+ await p.getByRole('heading',{name:'Tell Orma about your business'}).waitFor(); await fits(); assert.equal(await p.locator('.tour').count(),0);
+ await click('Back'); await p.getByRole('button',{name:/Try a sample/}).click();
  await p.waitForSelector('.days');
  assert.equal(await p.locator('.days b').count(),7);
  await fits();

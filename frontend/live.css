@@ -44,8 +44,18 @@ aside button { white-space: nowrap; }
 /* Owner workspace */
 .live-sidebar nav button{flex:1;min-width:0}
 .live-sidebar p{overflow-wrap:anywhere}
-.live-work .tour{position:static;max-width:510px;margin-inline:auto}
-.guide-layout{display:grid;align-items:start;gap:24px;grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+.guide-dialog{box-sizing:border-box;width:min(510px,calc(100vw - 24px));max-width:none;max-height:calc(100dvh - 24px);overflow:auto;border:0;border-radius:22px;padding:8px 18px 12px;background:#faf9f2;color:#173e33;box-shadow:0 18px 60px #0f2a2266}
+.guide-dialog::backdrop{background:#12302799}
+.guide-dialog .tour{position:static;padding:0}
+/* The first business details page stands alone, before the tabs and the chat button. */
+.workspace.first-setup{margin:0}
+.workspace.first-setup .content{max-width:620px;margin:auto;padding:28px 5% 60px}
+.choices{display:flex;flex-wrap:wrap;gap:8px;margin:14px 0}
+.choices legend{padding:0;margin-bottom:8px;font-size:14px;font-weight:600}
+.choices label:not(.other){display:inline-flex;align-items:center;gap:8px;min-height:40px;margin:0;padding:0 14px;border:1px solid #c6d3c6;border-radius:999px;background:#fffef8;font-size:14px;font-weight:400}
+.choices label:has(:checked){background:#dcebd6;border-color:#285745}
+.choices [type=checkbox]{width:18px;height:18px;margin:0;padding:0;accent-color:var(--green)}
+.choices .other{flex-basis:100%;margin:4px 0 0}
 .home-actions{min-width:0}
 .preferences button{background:transparent;width:100%;justify-content:space-between;text-align:left}
 .preferences button+button{border-top:1px solid var(--line)}
@@ -67,7 +77,6 @@ aside button { white-space: nowrap; }
 .voice-progress i{display:block;width:3px;background:#f1cc8b;border-radius:8px}
 .voice-progress small{display:block;color:#f6f5ed;font-size:12px;margin-top:4px}
 .voice-progress button,.orma-chat .voice-progress button{background:#ffffff18;color:white;font-size:12px;padding:8px;min-height:34px}
-@media(max-width:1100px){.guide-layout{grid-template-columns:minmax(0,1fr);gap:4px}}
 @media(max-width:600px){
 .live-sidebar nav button{font-size:12px;padding:7px 2px}
 .live-sidebar nav button:nth-child(2){flex:1.35}
@@ -93,8 +102,6 @@ aside button { white-space: nowrap; }
 @keyframes nod{40%{transform:translateY(4px) scaleY(.88)}70%{transform:translateY(-2px)}}
 }
 
-.live-work:has(.guide-layout)~.toast-wrap{inset:12px 10px auto;justify-items:end}
-.live-work:has(.guide-layout)~.toast-wrap .toast{width:auto;max-width:95%;padding:10px 14px}
 .live-work:has(+.orma-chat)~.toast-wrap,.live-work~.orma-chat~.toast-wrap{inset:12px 10px auto}
 @media(prefers-reduced-motion:no-preference){
 [data-mood=curious] .elephant{transform:rotate(9deg);transition:transform .3s}

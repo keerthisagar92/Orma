@@ -45,12 +45,17 @@ async function exercise(browser,width){
   await page.goto('http://localhost:9978/');
   await see('Let’s set up your business');
   await fits();
+  // Business details come before Orma's own screens.
+  assert.equal(await page.locator('nav,.chat-trigger').count(),0);
   await page.locator('[name=owner]').fill('Mira');
   await page.locator('[name=name]').fill('Example');
   await page.locator('[name=industry]').selectOption('Photography');
   await click('Save and continue');
   await see('Hello, Mira');
-  await page.locator('.tour').waitFor();
+  // The guide opens over Home, not inside it.
+  await page.locator('dialog:modal .tour').waitFor();
+  assert.equal(await page.locator('.content .tour').count(),0);
+  assert.ok(await page.locator('dialog').evaluate(el=>{const box=el.getBoundingClientRect();return box.top>=0&&box.bottom<=innerHeight&&el.scrollHeight<=el.clientHeight}),'The guide does not fit the screen');
   await fits();
   await click('Skip guide');
   assert.equal(await button('Quick guide').count(),0);
@@ -114,6 +119,16 @@ async function exercise(browser,width){
   await click('Saved answers and learning');
   await see('Saved answers');
   await click('Back');
+  // Details typed before there were choices are kept, and choices come back as they were saved.
+  Object.assign(saved.business,{services:'Weddings, Drone films',area:'Fort Kochi, by appointment',hours:'Mon to Fri, mornings'});
+  await page.reload();await click('Business profile');
+  assert.ok(await page.getByLabel('Weddings').isChecked());assert.equal(await page.getByLabel('Other services').inputValue(),'Drone films');
+  const kept=await page.locator('form').evaluate(form=>Object.fromEntries(new FormData(form)));
+  assert.deepEqual([kept.services,kept.area,kept.hours],['Weddings, Drone films','Fort Kochi, by appointment','Mon to Fri, mornings']);
+  Object.assign(saved.business,{services:'',area:'Kochi and online',hours:'Every day, 9:30 am to 6 pm'});
+  await page.reload();await click('Settings');await click('Business profile');
+  assert.equal(await page.getByLabel('City',{exact:true}).inputValue(),'Kochi');assert.equal(await page.getByLabel('Opens').inputValue(),'09:30');assert.equal(await page.getByLabel('Closes').inputValue(),'18:00');
+  await fits();await click('Back');
   await see('Voice on this device');
   await page.reload();
   await click('Home');

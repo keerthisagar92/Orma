@@ -5,7 +5,8 @@ import {readAddRequest} from "./promise-draft.js";
 import React, { useContext, useEffect, useRef, useState } from "react";
 import { motion, MotionConfig } from "motion/react";
 import { ChevronDown, ArrowLeft, ArrowRight, BookOpen, Brain, Check, ChevronRight, Eye, House, Lock, MessageCircle, Mic, Plus, Send, UserRound, Users } from "lucide-react";
-import { App, Brief, Composer, Elephant, firstExample, Feedback, Guide, OrmaChat, Site, TestDate, Week } from "./app.jsx";
+import { BusinessDetails } from "./business.jsx";
+import { App, Brief, Composer, Elephant, firstExample, Feedback, GuideDialog, OrmaChat, Site, TestDate, Week } from "./app.jsx";
 import { call, chatSubject, clock, day, dealTitle, groupByCustomer, isoDay, isDoubtful, isOpen, livePriorities, messageWords, nameOf, planUse, reviewScore, shortDay, when } from "./live.mjs";
 import { industries } from "./industries.mjs";
 import { maskDetails } from "../public/mask.js";
@@ -93,10 +94,12 @@ function NoticeList({ contact }) {
     {contact && <li><strong>Questions or requests:</strong> <a href={"mailto:" + contact}>{contact}</a></li>}
   </ul>;
 }
-const Documents = ({ contact }) => <div className="policies">
-  <details><summary>Terms</summary><p>Orma is a student project in testing. You can use your real work, but change customer names and leave out phone numbers and private details. Use made-up details in voice notes. Only share material you have permission to use. Check every suggestion before you save it or act on it. Keep your own records during testing.</p></details>
-  <details><summary>Privacy Policy: what Orma saves and who reads it</summary><NoticeList contact={contact}/><p>This browser remembers that you used Google to sign in. Clear site data to remove that label.</p></details></div>;
-const Policies = () => <><p className="policies">By continuing, you agree to the Terms and Privacy Policy.</p><Documents/></>;
+function Documents({ contact }) {
+  const [open, setOpen] = useState("");
+  return <div className="policies"><p>{["Terms", "Privacy Policy"].map((name, index) => <React.Fragment key={name}>{index > 0 && " · "}<button type="button" aria-expanded={open === name} onClick={() => setOpen(open === name ? "" : name)}>{name}</button></React.Fragment>)}</p>
+    {open === "Terms" && <section><p>Orma is a student project in testing. You can use your real work, but change customer names and leave out phone numbers and private details. Use made-up details in voice notes. Only share material you have permission to use. Check every suggestion before you save it or act on it. Keep your own records during testing.</p></section>}
+    {open === "Privacy Policy" && <section><NoticeList contact={contact}/><p>This browser remembers that you used Google to sign in. Clear site data to remove that label.</p></section>}</div>;
+}
 const signedInBefore = "orma.lastLogin";
 const lastLogin = () => { try { return localStorage.getItem(signedInBefore); } catch { return null; } };
 
@@ -109,9 +112,8 @@ const problems = {
 function Consent({ ticked, tick, contact }) {
   return <>
     <ul className="notice">
-      <li>Orma saves your email, customers and promises. AI services read what you add to find them.</li>
-      <li>You can use your real work, but change customer names. Never add health, bank or ID details.</li>
-      <li>You can delete everything at any time in Settings.</li>
+      <li>Orma saves your email, customers and promises, and AI services read what you add. Delete it all any time in Settings.</li>
+      <li>Change customer names. Never add health, bank or ID details.</li>
     </ul>
     <Documents contact={contact}/>
     <label className="check"><input type="checkbox" checked={ticked} onChange={event => tick(event.target.checked)}/> I agree to the Terms and Privacy Policy. I’m allowed to use the messages I add, and I’ll remove details Orma doesn’t need.</label>
@@ -119,20 +121,18 @@ function Consent({ ticked, tick, contact }) {
 }
 
 // Google handles both, so the two pages differ only in what they say and in asking new people to agree.
-function SignIn({ joining, go, openDemo }) {
+function SignIn({ joining, go }) {
   const [ticked, tick] = useState(false);
   const problem = problems[query.get("signin")];
   const google = "/auth/google?" + new URLSearchParams(joining && ticked ? { agreed: noticeVersion } : {});
   return <>
     <h1>{joining ? "Create your Orma account" : "Welcome back"}</h1>
     {problem && <p className="error" role="alert">{problem}</p>}
-    <p>{joining ? "Orma is a student project in testing. It is free to join." : "Sign in to see your customers and promises."}</p>
+    <p>{joining ? "A student project in testing. Free to join." : "Sign in to see your customers and promises."}</p>
     {joining ? <><Consent ticked={ticked} tick={tick}/>
       <button type="button" className="primary" disabled={!ticked} onClick={() => location.assign(google)}>Sign up with Google<ArrowRight/></button></>
       : <a className="primary" href={google}>Sign in with Google{lastLogin() === "google" && <span className="last-method">Last used</span>}<ArrowRight/></a>}
     <p className="policies">{joining ? "Already have an account? " : "New to Orma? "}<button type="button" onClick={() => go(joining ? "Login" : "Register")}>{joining ? "Sign in" : "Create an account"}</button></p>
-    {joining && <article><h2>Just looking?</h2><p>Try the demo with a sample business. Nothing you do there is saved.</p>
-      <button type="button" className="outline" onClick={openDemo}>Open the demo<ArrowRight/></button></article>}
   </>;
 }
 
@@ -264,7 +264,7 @@ function CustomerRows({ customers, empty }) {
 function Home() {
   const { saved, dictate, startUpdate, startAdd, ask, me, changed } = useContext(Live);
   const pasted = useRef(false);
-  const {guide,setGuide,voice}=useContext(Live);
+  const {voice}=useContext(Live);
   const {previewDate,setPreviewDate} = useContext(Live);
   const actual = isoDay(Date.now());
   const today = previewDate || actual;
@@ -292,8 +292,6 @@ function Home() {
     <header className="relationship-header"><div><p>{day(today)}{saved.business && ` · ${saved.business.name}`}</p><h1 tabIndex={-1}>{saved.business ? `Hello, ${saved.business.owner}` : "What needs you today"}</h1></div>
       {!fresh && <TestDate live today={today} baseline={actual} change={value=>setPreviewDate(value===actual ? "" : value)}/>}
       </header>
-    <div className={guide?"guide-layout":""}>
-    {guide && <Guide industry={industries.find(item => item.name === saved.business?.industry) ?? industries[0]} close={() => setGuide(false)}/>}
     <div className="home-actions">
     {fresh ? <section className="first-note"><h2>What did you last agree with a customer?</h2>
       {box({ placeholder: me.voice ? "Type, speak or paste a chat…" : "Type or paste a chat…", example: firstExample })}
@@ -304,7 +302,6 @@ function Home() {
     {!saved.business && <article className="setup-reminder"><h2>Finish setting up your business</h2><p>Add your business name and services so Orma can personalise your workspace and draft more useful replies.</p>
       <button type="button" className="outline" onClick={() => go("#business")}>Set up my business<ArrowRight/></button></article>}
     {!fresh && <Week items={week} today={today}/>}
-    </div>
     </div>
   </>;
 }
@@ -588,8 +585,7 @@ function Business() {
     <Fill cl="primary" label={first?"Save and continue":"Save"} save={async read => { await call("/api/business/save", Object.fromEntries(["owner", "name", "industry", "services", "area", "hours"].map(name => [name, read(name)]))); finishSetup(); return "Business profile saved."; }}>
       {text("owner", "Your name", "e.g. Priya", true, 60)}{text("name", "Business name", "e.g. Cedar Studio", true, 60)}
       <label>Industry<select name="industry" required value={sector} onChange={event => setSector(event.target.value)}><option value="" disabled>Choose your industry</option>{[...industries.map(item => item.name), "Other"].map(name => Option([name, name]))}</select></label>
-      {text("services", "Services (optional)", industries.find(item => item.name === sector)?.jobs.slice(0, 2).join(", ") || "What do you offer?")}
-      {text("area", "Location or service area (optional)", "e.g. Kochi or online")}{text("hours", "Business hours (optional)", "e.g. Mon–Fri, 10 am–6 pm")}</Fill></>;
+      <BusinessDetails industry={sector} saved={mine}/></Fill></>;
 }
 
 const quoted = list => list.slice(0, 3).map(text => `“${text}”`).join(", ");
@@ -620,13 +616,11 @@ function Memory() {
     <Hint>What Orma knows about each customer is on that customer’s page.</Hint></>;
 }
 function Account() {
-  const { me,voice,saved,plan } = useContext(Live);
-  const [watching,watch]=useState(false);
+  const { me,voice,saved,plan,setGuide } = useContext(Live);
   const leave = path => async () => { await call(path, {}); location.replace("/"); return ""; };
   return <><h1 tabIndex={-1}>Settings</h1><p>{me.demo ? "You are in the demo. Everything here is made up and disappears when you leave or reload." : `Signed in as ${me.email}`}</p>
-    {watching && <Guide industry={industries.find(d=>d.name===saved.business?.industry)??industries[0]} close={()=>watch(false)}/>}
     <article className="preferences">
-      {!watching && <button onClick={()=>watch(true)}>Quick guide<BookOpen/></button>}
+      <button onClick={()=>setGuide(true)}>Quick guide<BookOpen/></button>
       <button onClick={()=>go("#business")}>Business profile<ChevronRight/></button>
       <button onClick={()=>go("#memory")}>Saved answers and learning<ChevronRight/></button>
     </article>
@@ -910,7 +904,7 @@ export function Workspace({ me: person, signedOut }) {
   const [adding, setAdding] = useState(null);
   const voice=useVoice(me.voice,setMessage,route[0],chatOpen);
   const {language,setLanguage,dictate}=voice;
-  const [guide,setGuide]=useState(false);
+  const [guide,setGuide]=useState(Boolean(me.demo?.guide));
   const [previewDate,setPreviewDate]=useState("");
   const [plan,setPlan]=useState(null);
   const checked=useRef(false);
@@ -955,7 +949,7 @@ export function Workspace({ me: person, signedOut }) {
   }
   useEffect(() => {
     load();
-    const move = () => { setOffer(previous => previous === "ready" ? "open" : previous); if(readHash()[0]!=="home")setGuide(false);setRoute(readHash()); setChatOpen(false); setChosen(null); if (!location.hash.startsWith("#new")) setUpdate(null); if (location.hash !== "#add") setAdding(null); };
+    const move = () => { setOffer(previous => previous === "ready" ? "open" : previous); setGuide(false);setRoute(readHash()); setChatOpen(false); setChosen(null); if (!location.hash.startsWith("#new")) setUpdate(null); if (location.hash !== "#add") setAdding(null); };
     addEventListener("hashchange", move);
     return () => removeEventListener("hashchange", move);
   }, []);
@@ -1018,26 +1012,30 @@ export function Workspace({ me: person, signedOut }) {
     } else go("#home");
   }
   if (preview) return <><div className="shared-back"><button type="button" className="outline" onClick={() => { setPreview(null); load(); }}><ArrowLeft/>Back to {saved.business.name}</button><span>This is what your customer sees.</span></div><SharedPage token={preview}/></>;
+  // The first business page stands alone. Orma’s own screens come after it.
+  const settingUp = name==="business" && firstVisit.current;
   const mood=voice.phase==="Listening"?"listening":voice.phase||pending?"thinking":voice.speaking?"speaking":/saved|done/i.test(message)?"saved":chatOpen && conversation.at(-1)?.summary.endsWith("?")?"curious":"idle";
-  return <Live.Provider value={{ me, saved, changed, dictate, ask, askAbout, startUpdate, startAdd, language, setLanguage, voice,guide,setGuide,previewDate,setPreviewDate,finishSetup,plan,countPlan,first:firstVisit.current }}>
-    <aside className="live-sidebar" data-mood={mood}><span className="brand"><Elephant/>Orma</span><p>{me.email}</p>
+  return <Live.Provider value={{ me, saved, changed, dictate, ask, askAbout, startUpdate, startAdd, language, setLanguage, voice,setGuide,previewDate,setPreviewDate,finishSetup,plan,countPlan,first:firstVisit.current }}>
+    {!settingUp && <aside className="live-sidebar" data-mood={mood}><span className="brand"><Elephant/>Orma</span><p>{me.email}</p>
       <nav aria-label="Main navigation">{navigation.map(([key, label, Icon]) => {
         const selected = key === name || (key==="account" && ["business","memory"].includes(name)) || (key === "customers" && ["customer","add"].includes(name));
         return <button key={key} aria-current={selected ? "page" : undefined} onClick={() => go("#" + key)}>{selected && <motion.span layoutId="navigation-selection" className="nav-selection"/>}<Icon/><span>{label}</span></button>;
       })}</nav>
       {me.demo && <button type="button" className="plain" onClick={() => me.demo.leave("Welcome")}>Exit demo</button>}
-    </aside>
-    <main className="workspace live-work"><div key={place} className="content">
-      {name==="business" && firstVisit.current && <button className="plain" onClick={finishSetup}>Skip for now <ArrowRight/></button>}
-      {["customer","new","add","business","memory"].includes(name) && !(name==="business" && firstVisit.current) && <button className="plain" onClick={() => go(name === "add" && id === "deal" ? "#deals" : name === "add" && id ? `#customer/${id}` : ["customer","add"].includes(name) ? "#customers" : ["memory","business"].includes(name)?"#account":"#home")}><ArrowLeft/>Back</button>}
+    </aside>}
+    <main className={"workspace live-work"+(settingUp?" first-setup":"")}><div key={place} className="content">
+      {settingUp && <span className="brand"><Elephant/>Orma</span>}
+      {settingUp && <button className="plain" onClick={finishSetup}>Skip for now <ArrowRight/></button>}
+      {["customer","new","add","business","memory"].includes(name) && !settingUp && <button className="plain" onClick={() => go(name === "add" && id === "deal" ? "#deals" : name === "add" && id ? `#customer/${id}` : ["customer","add"].includes(name) ? "#customers" : ["memory","business"].includes(name)?"#account":"#home")}><ArrowLeft/>Back</button>}
       {offer === "open" && name === "home" && <article className="demo-offer"><p><strong>Use this with your own customers.</strong> What you save in the demo is not kept.</p>
         <div className="actions"><button type="button" className="primary" onClick={() => me.demo.leave("Register")}>Create account<ArrowRight/></button><button type="button" className="plain" onClick={() => setOffer("closed")}>Not now</button></div></article>}
       {["home","new"].includes(name) && plan?.notes.map(note => <p key={note} className="plan-note" role="status">{note}</p>)}
       {saved ? <Page key={place + (adding?.text ?? "")} id={id} part={name === "deals" ? id : part} start={name === "add" ? adding : update}/> : <p role="status">{message ? <button className="outline" onClick={load}>Try again</button> : "Loading…"}</p>}
     </div></main>
     {!chatOpen && voice.indicator}
-    <OrmaChat voice={voice} mood={mood} busy={pending} rows={chatRows} about={about} askAll={() => setChosen({})} open={chatOpen} setOpen={open => { setChatOpen(open); if (open) setChosen(null); }} conversation={conversation} ask={(text, spoken) => startAdd(text) || ask(text, spoken)} question={question} setQuestion={setQuestion} dictate={dictate}
-      />
+    {!settingUp && <OrmaChat voice={voice} mood={mood} busy={pending} rows={chatRows} about={about} askAll={() => setChosen({})} open={chatOpen} setOpen={open => { setChatOpen(open); if (open) setChosen(null); }} conversation={conversation} ask={(text, spoken) => startAdd(text) || ask(text, spoken)} question={question} setQuestion={setQuestion} dictate={dictate}
+      />}
+    {guide && <GuideDialog industry={industries.find(item => item.name === saved?.business?.industry) ?? industries[0]} close={() => setGuide(false)}/>}
     <Feedback message={message} clear={setMessage} undo={undo?.text === message ? putBack : null}/>
   </Live.Provider>;
 }
@@ -1113,6 +1111,6 @@ export function Root() {
   useEffect(() => { check(); }, []);
   if (error) return <main><div className="narrow"><span className="brand"><Elephant/>Orma</span><p className="error" role="alert">{error}</p><button className="primary" onClick={check}>Try again</button></div></main>;
   if (me === undefined) return <p role="status" className="narrow">Loading…</p>;
-  if (me === null) return <Site.Provider value={{ SignIn, Policies, countDemo, startPage: query.has("signin") ? "Login" : "Welcome" }}><App Workspace={Workspace}/></Site.Provider>;
+  if (me === null) return <Site.Provider value={{ SignIn, Policies: Documents, countDemo, startPage: query.has("signin") ? "Login" : "Welcome" }}><App Workspace={Workspace}/></Site.Provider>;
   return <MotionConfig reducedMotion="user">{me.agreed ? <Workspace me={me} signedOut={() => setMe(null)}/> : <Agree me={me} done={check}/>}</MotionConfig>;
 }

@@ -12,14 +12,24 @@ await page.goto(require('url').pathToFileURL(process.cwd()+'/index.html').href);
 await page.locator('.explore').click();
 await page.waitForFunction(()=>Math.abs(document.querySelector('#how-it-works').getBoundingClientRect().top)<1);
 assert.ok(await page.locator('#how-it-works').evaluate(el=>el.offsetHeight<innerHeight));
-for(const name of ['Give them two more days','Customer confirms 50 guests']){
+// Sections slide over each other, so tap with the mouse once the page is still.
+const tap=async name=>{
   const button=page.getByRole('button',{name,exact:true});
   await button.waitFor();
   await button.scrollIntoViewIfNeeded();
   await page.waitForTimeout(350);
   const box=await button.boundingBox();
   await page.mouse.click(box.x+box.width/2,box.y+box.height/2);
+};
+// The page names the problem, the follow-up and what Orma learns.
+await page.getByText(/Leads go quiet when follow-ups stop/).waitFor();
+await page.getByText(/learns from your corrections/).waitFor();
+for(const [name,text] of [['Two days later, no reply',/just checking on the room measurements/],['Still no reply',/Shall I come and measure/],['See it again',/could you send the room measurements/]]){
+  await tap(name);
+  await page.getByText(text).waitFor();
+  await fits();
 }
+for(const name of ['Give them two more days','Customer confirms 50 guests']) await tap(name);
 await page.getByText(/The customer confirmed 50 guests/).waitFor();
 await click('6 pm');
 await click('Use 6 pm again');
@@ -88,8 +98,10 @@ for(const name of ['Deals','Settings','Home']){await nav(name);await page.getByR
 // After something is saved, Home offers an account. Leaving the demo clears it.
 await see('Use this with your own customers.');await page.locator('.demo-offer').getByRole('button',{name:'Create account'}).click();await page.getByRole('button',{name:/Continue with Google/}).waitFor();
 // The visitor's own business starts empty.
-await page.getByRole('button',{name:/Continue with Google/}).click();await click('Set up my business');
-await page.locator('[name=owner]').fill('Anu');await page.locator('[name=business]').fill('Cedar Studio');await page.locator('select').selectOption('Interior design');await click('Save and continue');
+await page.getByRole('button',{name:/Continue with Google/}).click();
+await page.locator('[name=owner]').fill('Anu');await page.locator('[name=business]').fill('Cedar Studio');await page.locator('[name=industry]').selectOption('Interior design');await click('Save and continue');
+// The guide opens over Home, and Escape closes it.
+await page.locator('dialog:modal .tour').waitFor();await fits();await page.keyboard.press('Escape');await page.locator('dialog').waitFor({state:'detached'});
 await page.getByRole('heading',{name:'What did you last agree with a customer?'}).waitFor();assert.equal(await page.locator('.brief,.week').count(),0);
 assert.ok(await page.locator('.composer').evaluate(el=>el.getBoundingClientRect().bottom<innerHeight-60),'The box is off the first screen');await fits();
 await page.reload();await click('Create account');await click('Privacy Policy');await click('Terms');
@@ -106,8 +118,8 @@ if(!['/index.html','/style.css','/app.js','/inter.woff2'].includes(name))return 
 return route.fulfill({path:'../public'+name});
 });
 async function open(){await page.goto('http://localhost:9898/')}
-await open();await click('Try the demo');await click('Explore Orma');
-await page.locator('.brief').waitFor();await fits();
+await open();assert.equal(await page.getByText(/By continuing/).count(),0);await click('Try the demo');await click('Explore Orma');
+await page.locator('.brief').waitFor();await fits();assert.equal(await page.locator('.tour').count(),0);
 // Each action is counted once in a visit, without any words.
 await page.locator('.quick-done').first().click();await page.getByText(/^Done: /).waitFor();await page.locator('.quick-done').first().click();await page.waitForTimeout(300);
 assert.deepEqual(counted.map(item=>item.action),['started demo','updated promise']);assert.equal(new Set(counted.map(item=>item.session)).size,1);assert.deepEqual(Object.keys(counted[1]),['session','action']);
@@ -121,8 +133,11 @@ await page.getByRole('checkbox').check();
 const sent=page.waitForRequest(/\/auth\/google/);await join.click();
 assert.match((await sent).url(),/\/auth\/google\?agreed=2026-/);
 await open();await click('Create account');
-await page.getByText(/^Privacy Policy:/).click();await page.getByText('What Orma saves:').waitFor();
-await page.getByText('Terms',{exact:true}).click();await fits();
+assert.equal(await page.getByText('Just looking?').count(),0);
+const [terms,privacy]=[await page.getByRole('button',{name:'Terms',exact:true}).boundingBox(),await page.getByRole('button',{name:'Privacy Policy',exact:true}).boundingBox()];
+assert.equal(terms.y,privacy.y,'Terms and Privacy Policy are not on one line');
+await click('Privacy Policy');await page.getByText('What Orma saves:').waitFor();await fits();
+await click('Terms');await page.getByText(/Keep your own records/).waitFor();await fits();
 signed=true;await open();await page.getByRole('checkbox').waitFor();assert.ok(await page.getByRole('button',{name:'Agree and continue'}).isDisabled());
 signed=false;await open();await click('Sign in');await page.getByText('Last used').waitFor();
 assert.deepEqual(errors,[]);

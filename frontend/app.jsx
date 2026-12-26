@@ -5,6 +5,7 @@ import React, { useEffect, useState as state } from "react";
 import { AnimatePresence, motion, MotionConfig, useReducedMotion } from "motion/react";
 import { Minus, BookOpen, ArrowRight, ArrowLeft, Mic, Check, ChevronRight, Send, Eye, EyeOff, MessageCircle } from "lucide-react";
 import {suggestQuestions} from "./ask.mjs";
+import { BusinessDetails } from "./business.jsx";
 // The live site fills this in. Without it, everything here is the made-up demo.
 export const Site=React.createContext(null);
 export const firstExample="Meera will send the measurements on Friday";
@@ -167,10 +168,9 @@ function Policies(){
   const site=React.useContext(Site);
   const [policy,setPolicy]=state("");
   if(site) return <site.Policies/>;
-  return <div className="policies">
-    By continuing, you agree to our {["Terms","Privacy Policy"].map((name,i)=><React.Fragment key={name}>
-      {!!i && " and "}<button type="button" aria-expanded={policy===name} onClick={()=>setPolicy(policy===name?"":name)}>{name}</button>
-    </React.Fragment>)}.
+  return <div className="policies"><p>{["Terms","Privacy Policy"].map((name,i)=><React.Fragment key={name}>
+      {!!i && " · "}<button type="button" aria-expanded={policy===name} onClick={()=>setPolicy(policy===name?"":name)}>{name}</button>
+    </React.Fragment>)}</p>
     {policy && <section key={policy}>
       <b>{policy} · Interactive demo</b>
       {policy==="Terms"?<>
@@ -230,6 +230,7 @@ function Story({begin}){
       motion.removeEventListener("change",schedule);
     };
   },[]);
+  const [nudge,setNudge]=state(0);
   const [step,setStep]=state(0);
   const [lesson,setLesson]=state(0);
   const [evening,setEvening]=state("");
@@ -240,7 +241,19 @@ function Story({begin}){
       </div>
       <PromiseExample />
     </div></section>
-    <section className="turn-page quote-example"><div className="story-row">
+    <section className="turn-page card-first"><div className="story-row">
+      <div><h2>No reply? Orma remembers.</h2>
+        <p>When a customer’s promise is due, Orma drafts a follow-up. If they stay quiet, it reminds you again and tries a different, easier question. You send every message.</p></div>
+      <div className="story-card interactive">
+        <div aria-live="polite" key={nudge}>
+          <div className="sample-line"><b>Meera’s room measurements</b><strong>{["Due today","No reply yet","Two messages, no reply"][nudge]}</strong></div>
+          <p>{["First message","Second message","Third message, easier to answer"][nudge]}</p>
+          <blockquote>{["“Hi Meera, could you send the room measurements today?”","“Hi Meera, just checking on the room measurements. I need them to finish your design.”","“Hi Meera, measuring can be a bother. Shall I come and measure on Saturday? A yes or no is fine.”"][nudge]}</blockquote>
+        </div>
+        <button className="primary" onClick={()=>setNudge((nudge+1)%3)}>{["Two days later, no reply","Still no reply","See it again"][nudge]}<ArrowRight/></button>
+      </div>
+    </div></section>
+    <section className="turn-page"><div className="story-row">
       <div><h2>Can I send the quote yet?</h2>
         <p>Maya needs two more days to confirm the guest count. Try moving her deadline and see what happens to yours.</p></div>
       <div className="story-card interactive">
@@ -251,9 +264,10 @@ function Story({begin}){
         <button className="primary" onClick={()=>setStep((step+1)%3)}>{["Give them two more days","Customer confirms 50 guests","Try again"][step]}<ArrowRight/></button>
       </div>
     </div></section>
-    <section className="turn-page"><div className="story-row">
-      <div><h2>What time is “evening” for you?</h2>
-        <p>Choose the same time twice for an evening call. The next time you say “evening”, Orma suggests your usual time. You can always change it.</p></div>
+    <section className="turn-page card-first"><div className="story-row">
+      <div><h2>The more you use it, the more it works like you.</h2>
+        <p>Orma learns from your corrections, your usual answers and the way you write, then uses them with your next customer.</p>
+        <p>Try it: choose the same time twice for an evening call.</p></div>
       <div className="story-card interactive">
         <small>{["First call","Another customer","Next time"][lesson]}</small>
         <div aria-live="polite" key={lesson}>
@@ -365,6 +379,12 @@ function Film({time,industry}){
     </div>
   </>;
 }
+// The guide on top of the page. Skip, Finish and Escape all close it.
+export function GuideDialog({close,industry}) {
+  const box=React.useRef(null);
+  useEffect(()=>{ box.current.showModal(); },[]);
+  return <dialog ref={box} className="guide-dialog" aria-label="Quick guide" onClose={close}><Guide industry={industry} close={()=>box.current.close()}/></dialog>;
+}
 export function Guide({close,industry}) {
   const [time,seek]=state(0);
   const [playing,play]=state(true);
@@ -459,7 +479,7 @@ export function App({Workspace}) {
   const auth=["Login","Register","Reset"].includes(page), welcome=page==="Welcome";
   const guideLink=watch?null:<button className="plain guide-link" onClick={()=>setWatch(true)}><BookOpen/> Quick guide</button>;
   function go(p) {
-    setWatch(page==="Register" && p==="Get started");
+    setWatch(false);
     P(p);
     S("");
     V(false);
@@ -485,7 +505,7 @@ export function App({Workspace}) {
       setSector("");
       go(destination);
     }
-    setDemo({email:(sample?.business||business.name)+" · Demo",agreed:true,welcomed:true,voice:window.SpeechRecognition||window.webkitSpeechRecognition?"browser":false,demo:{leave}});
+    setDemo({email:(sample?.business||business.name)+" · Demo",agreed:true,welcomed:true,voice:window.SpeechRecognition||window.webkitSpeechRecognition?"browser":false,demo:{leave,guide:Boolean(profile)}});
   }
   const btn = (label, fn, icon = <ArrowRight />, cl = "primary") => <button type="button" className={cl} onClick={fn}>{label}{icon}</button>;
   const form = (fn, body2, label) => <form onSubmit={(e) => {
@@ -498,12 +518,13 @@ export function App({Workspace}) {
   const top = <div className="line">{logo}{welcome ? <div className="welcome-links">{guideLink}{btn("Sign in",()=>go("Login"),null,"plain")}</div> : btn(page === "Get started" && !site ? "Sign out" : "Back", () => go(page==="Setup" ? "Get started" : "Welcome"), <ArrowLeft />, "plain")}</div>;
   function enterDemo(method){
     try {localStorage.setItem(methodKey,method)} catch {}
-    go("Get started");
+    // A new account starts with the business details.
+    go(page==="Register" ? "Setup" : "Get started");
   }
   const lastUsed=method=>previousMethod()===method?<span className="last-method">Last used</span>:null;
   const hint = <p className="hint">Interactive demo · Use fictional details only. No account is created or email sent.</p>;
   let body;
-  if (welcome) body = <div className="landing"><div className="turn-page"><div>{top}<div className="hero"><section><h1>What you promised.<br/><em>What you’re waiting on.</em></h1><p>Orma remembers what each customer prefers, spots when one promise depends on another, and uses past replies to draft your next message.</p><div className="actions">{btn("Try the demo", () => go("Sample picker"))}{btn("Create account", () => go("Register"), <ArrowRight />, "outline")}</div><a className="explore" href="#how-it-works" onClick={event=>{event.preventDefault();document.getElementById("how-it-works").scrollIntoView({behavior:reduceMotion?"instant":"smooth"})}}>See how it works ↓</a></section>{watch?<Guide industry={industry} close={()=>setWatch(false)}/>:<Scene />}</div></div></div><Story begin={()=>go("Sample picker")}/></div>;
+  if (welcome) body = <div className="landing"><div className="turn-page"><div>{top}<div className="hero"><section><h1>What you promised.<br/><em>What you’re waiting on.</em></h1><p>Leads go quiet when follow-ups stop. Orma remembers what you and your customer promised, tells you when to follow up, and drafts the message for you to send.</p><div className="actions">{btn("Try the demo", () => go("Sample picker"))}{btn("Create account", () => go("Register"), <ArrowRight />, "outline")}</div><a className="explore" href="#how-it-works" onClick={event=>{event.preventDefault();document.getElementById("how-it-works").scrollIntoView({behavior:reduceMotion?"instant":"smooth"})}}>See how it works ↓</a></section>{watch?<Guide industry={industry} close={()=>setWatch(false)}/>:<Scene />}</div></div></div><Story begin={()=>go("Sample picker")}/></div>;
   else if (auth && site) body = <site.SignIn key={page} joining={page==="Register"} go={go} openDemo={()=>go("Sample picker")}/>;
   else if (auth) body = <>{title("Owner access", page === "Login" ? "Welcome back" : page === "Reset" ? "Reset password" : "Create account")}{hint}{page !== "Reset" && btn("Continue with Google · Demo", () => enterDemo("google"), lastUsed("google"), "outline")}{form(() => page === "Reset" ? S("Demo reset requested. A real link would expire in 15 minutes.") : enterDemo("email"), <><label>Email address {lastUsed("email")}<input type="email" required placeholder="you@example.com" /></label>{page !== "Reset" && <label>Demo password<div className="line"><input type={show ? "text" : "password"} required autoComplete="off" placeholder="Use a pretend password" />{btn(show ? "Hide" : "Show", () => V(!show), show ? <EyeOff /> : <Eye />, "plain")}</div></label>}</>, page === "Reset" ? "Preview reset" : page === "Login" ? "Sign in" : "Create account")}{page!=="Reset" && <Policies/>}<div className="actions">{page === "Login" ? <>{btn("Forgot password?", () => go("Reset"), null, "plain")}{btn("Create account", () => go("Register"), null, "plain")}</> : link("Login")}</div></>;
   else if (page === "Get started" || page === "Sample picker") body = <>
@@ -547,9 +568,7 @@ export function App({Workspace}) {
         <option value="" disabled>Choose your industry</option>
         {industries.map(d=><option key={d.name}>{d.name}</option>)}<option>Other</option>
       </select></label>
-      <label>Services (optional)<input name="services" placeholder={industries.find(d=>d.name===sector)?.jobs.slice(0,2).join(", ")||"What do you offer?"}/></label>
-      <label>Location or service area (optional)<input name="area" placeholder="e.g. Kochi or online"/></label>
-      <label>Business hours (optional)<input name="hours" placeholder="e.g. Mon–Fri, 10 am–6 pm IST"/></label>
+      <BusinessDetails industry={sector}/>
       <p className="hint">Services, location and hours become saved answers in Settings.</p>
       <button className="primary">Save and continue <ArrowRight/></button>
     </form>
