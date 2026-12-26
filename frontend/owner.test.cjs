@@ -79,13 +79,13 @@ async function exercise(browser,width){
   await page.getByRole('heading',{name:'What did you last agree with a customer?'}).waitFor();
   assert.equal(await page.locator('.brief,.week').count(),0);
   await page.getByRole('button',{name:/^Try: /}).click();
-  assert.match(await page.getByLabel('Update or question').inputValue(),/^Meera will send/);
+  assert.match(await page.getByLabel('Your update').inputValue(),/^Meera will send/);
   await click('See an example');
   await page.getByText(/proof gallery/i).first().waitFor();
   await click('Home');
   await see('Hello, Mira');
-  await page.getByLabel('Update or question').fill('What is due?');
-  await click('Ask question');
+  await click('Ask Orma');await page.getByLabel('Your question').fill('What is due?');
+  await click('Send question');
   await see('No overdue promises.');
   await click('Read aloud');await click('Stop');
   await page.getByLabel('Spoken replies').selectOption('smart');
@@ -167,7 +167,7 @@ async function exercise(browser,width){
   await page.getByLabel('What are they buying?').fill('Album');await page.getByLabel('Price (optional)').fill('45k');await click('Save');
   await page.getByRole('heading',{name:'Asha'}).waitFor();
   assert.deepEqual([added[1].customerId,added[1].deal,added[1].value,added[1].amount],['c1','Album','45k',45000]);
-  await click('Home');await page.getByLabel('Update or question').fill('Add a new customer Rohan from Lotus Cafe');await click('Review update');
+  await click('Home');await page.getByLabel('Your update').fill('Add a new customer Rohan from Lotus Cafe');await click('Review update');
   assert.equal(await page.getByLabel('Company (optional)').inputValue(),'Lotus Cafe');await fits();
   await click('Save');await page.getByRole('heading',{name:'Asha'}).waitFor();
   assert.deepEqual([added[2].customerId,added[2].person,added[2].company],[undefined,'Rohan','Lotus Cafe']);

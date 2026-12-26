@@ -53,7 +53,7 @@ const assert=require("node:assert/strict");
  await p.getByRole("heading",{name:"Hello, Dev"}).waitFor();
  assert.equal(await p.getByRole("button",{name:"Add details"}).count(),0);
  assert.equal(await p.locator(".brief").count(),0);
- await p.getByLabel("Update or question").fill("I will send Meera a quote tomorrow.");
+ await p.getByLabel("Your update").fill("I will send Meera a quote tomorrow.");
  await click("Review update");
  await p.getByText("Check the details").waitFor();
  await click("Settings");await click("Saved answers and learning");

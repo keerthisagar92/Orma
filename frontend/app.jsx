@@ -1,4 +1,3 @@
-import { readAddRequest } from "./promise-draft.js";
 import { answerWith } from "./live.mjs";
 import { startDemo } from "./demo-server.js";
 import React, { useEffect, useState as state } from "react";
@@ -8,27 +7,18 @@ import {suggestQuestions} from "./ask.mjs";
 // The live site fills this in. Without it, everything here is the made-up demo.
 export const Site=React.createContext(null);
 export const firstExample="Meera will send the measurements on Friday";
-export function Composer({dictate,submit,recording=false,placeholder="Share an update or ask a question…",example}) {
+// Only for saving updates. Questions are asked in the chat.
+export function Composer({dictate,submit,recording=false,placeholder="Type, speak or paste an update…",example}) {
   const input=React.useRef(null);
   const [text,setText]=state("");
-  const [choice,setChoice]=state("");
-  const spoken=React.useRef(false);
   const value=text.trim();
-  const add=choice ? null : readAddRequest(value);
-  const question=choice ? choice==="question" : !add && (/[?？]$|^(what|when|why|who|where|how|which|show|list|any|do i|did i|have i|can you)\b/i.test(value) || /(?:ആര്|ആരാണ്|എന്ത്|എന്താണ്|എപ്പോൾ|എപ്പോഴാണ്|എങ്ങനെ|कौन|क्या|कब|என்ன|எப்போது|ಯಾರು|ಯಾವಾಗ|ఎప్పుడు|ఎవరు)(?:[ ?]|$)/u.test(value));
-  function edit(next){
-    setText(next);
-    if(!next.trim()) setChoice("");
-  }
-  return <form className="composer" onSubmit={e=>{e.preventDefault();if(value&&!recording){submit(value,question,spoken.current);spoken.current=false;edit("")}}}>
+  return <form className="composer" onSubmit={e=>{e.preventDefault();if(value&&!recording){submit(value);setText("")}}}>
     <div className="compose-line">
-      <input ref={input} aria-label="Update or question" readOnly={recording} placeholder={placeholder} value={text} onPaste={()=>{if(!value) setChoice("update")}} onChange={e=>{spoken.current=false;edit(e.target.value)}}/>
-      {dictate && <button type="button" title="Dictate" aria-label="Dictate" onClick={()=>dictate(words=>{spoken.current=true;edit([value,words].filter(Boolean).join(" "))})}><Mic/></button>}
-      {value && !recording && <button type="submit" className="primary" aria-label={question?"Ask question":"Review update"} title={question?"Ask question":"Review update"}><ArrowRight/></button>}
+      <input ref={input} aria-label="Your update" readOnly={recording} placeholder={placeholder} value={text} onChange={e=>setText(e.target.value)}/>
+      {dictate && <button type="button" title="Dictate" aria-label="Dictate" onClick={()=>dictate(words=>setText([value,words].filter(Boolean).join(" ")))}><Mic/></button>}
+      {value && !recording && <button type="submit" className="primary" aria-label="Review update" title="Review update"><ArrowRight/></button>}
     </div>
-    {value && <div className="intent"><span>{add?(add.deal?"Start a deal":"Add a customer"):question?"Ask a question":"Review before saving"}</span>
-      <button type="button" onClick={()=>setChoice(question?"update":"question")}>{question?"Use as update":"Ask instead"}</button></div>}
-    {example && !value && <button type="button" className="plain" onClick={()=>{edit(example);input.current.focus()}}>Try: “{example}”</button>}
+    {example && !value && <button type="button" className="plain" onClick={()=>{setText(example);input.current.focus()}}>Try: “{example}”</button>}
   </form>
 }
 export function TestDate({today, baseline, change, live=false, sample=false}) {

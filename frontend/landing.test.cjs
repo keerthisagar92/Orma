@@ -55,7 +55,7 @@ await click('Minimize chat');await nav('Customers');await page.locator('.row').f
 await click('Ask Orma');assert.match(await chat.getByLabel('About').locator('option:checked').innerText(),/^Meera Nair/);
 await suggest('What is still open?').click();await page.waitForFunction(()=>/Still open/.test([...document.querySelectorAll('.exchange')].at(-1).innerText));assert.doesNotMatch(await last(),/Arun|Leela|Dev/);
 await chat.getByLabel('About').selectOption({label:'Everything'});assert.equal(await chat.getByLabel('About').inputValue(),'');await click('Minimize chat');
-async function tell(text){await nav('Home');await page.getByLabel('Update or question').fill(text);await click('Review update')}
+async function tell(text){await nav('Home');await page.getByLabel('Your update').fill(text);await click('Review update')}
 const bar=page.locator('.save-bar'),saved=()=>bar.waitFor({state:'detached'});
 // The first tap on Done can be put back.
 await nav('Home');await page.locator('.priority').first().waitFor();const rows=await page.locator('.priority').count();
@@ -75,7 +75,9 @@ await page.getByLabel('Yes, I will').check();assert.equal(await page.getByLabel(
 await tell('Rohan visited the showroom');await see(/fixed rules/);
 // Pasted words are a customer's message, even when they end in a question mark. The name says if they are new.
 const paste=(box,text)=>box.evaluate((el,words)=>{el.focus();const data=new DataTransfer();data.setData('text',words);if(el.dispatchEvent(new ClipboardEvent('paste',{clipboardData:data,bubbles:true,cancelable:true})))document.execCommand('insertText',false,words.replace(/\n/g,' '))},text);
-await nav('Home');const line=page.getByLabel('Update or question');await line.fill('What is due today?');await page.getByRole('button',{name:'Ask question'}).waitFor();await line.fill('');
+await nav('Home');const line=page.getByLabel('Your update');await line.fill('What is due today?');assert.equal(await page.getByRole('button',{name:/Ask instead|Use as update|Ask question/}).count(),0);
+// Home only saves updates. A question typed there is handed to the chat, not lost.
+await click('Review update');await click('Ask Orma this question');assert.equal(await page.getByLabel('Your question').inputValue(),'What is due today?');await fits();await page.getByLabel('Your question').fill('');await click('Minimize chat');await nav('Home');
 await paste(line,'Do you do full home interiors?');await click('Review update');await see('Who is this about?');
 await page.getByLabel('Person',{exact:true}).fill('Kavya');await see('New customer: Kavya');await page.getByLabel('Company (optional)').fill('Lotus Cafe');await see('New customer: Kavya, Lotus Cafe');
 await page.getByLabel('Company (optional)').fill('');await page.getByLabel('Person',{exact:true}).fill('meera nair');await see('Saved customer: Meera Nair, Willow House');await fits();

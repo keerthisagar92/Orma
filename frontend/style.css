@@ -815,8 +815,6 @@ button.priority{grid-template-columns:1fr auto;gap:6px}
 .compose-line input{border:0;background:transparent;min-width:0;flex:1;margin:0;padding:10px;font-size:16px;outline:none}
 .compose-line button,.composer .compose-line .primary{width:42px;height:42px;flex:none;padding:0;border-radius:50%;justify-content:center}
 .compose-line button[type=button]{background:#e7f1e3;color:#20513f}
-.intent{display:flex;justify-content:space-between;align-items:center;gap:6px;font-size:13px;color:#50675d;padding:4px 8px}
-.intent button{background:transparent;color:#20513f;font-size:13px;text-decoration:underline;padding:7px}
 @media(max-width:500px){.compose-line input::placeholder{font-size:13px}}
 .chat-trigger,.orma-chat{position:fixed;right:24px;bottom:24px;z-index:15;box-shadow:0 12px 42px #173e3330,0 3px 8px #173e331a}
 .chat-trigger{border-radius:50%;width:64px;height:64px;padding:6px;background:#edf6df;border:2px solid #fff;transition:transform .2s}

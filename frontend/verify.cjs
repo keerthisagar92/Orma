@@ -37,8 +37,8 @@ const assert=require('node:assert/strict');
  await click('Back');
  await click('Skip guide');
  await nav('Home');
- await p.getByLabel('Update or question').fill('What is on hold?');
- await p.getByRole('button',{name:'Ask question'}).click();
+ await p.getByRole('button',{name:'Ask Orma',exact:true}).click();await p.getByLabel('Your question').fill('What is on hold?');
+ await p.getByRole('button',{name:'Send question'}).click();
  await p.locator('.exchange').getByText(/Call Meera/).waitFor();
  await p.keyboard.press('Escape');
  // Finishing the first step releases the one that waited for it.

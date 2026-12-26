@@ -258,7 +258,7 @@ function CustomerRows({ customers, empty }) {
 }
 
 function Home() {
-  const { saved, dictate, startUpdate, startAdd, ask, me, changed } = useContext(Live);
+  const { saved, dictate, startUpdate, startAdd, me, changed } = useContext(Live);
   const pasted = useRef(false);
   const {voice}=useContext(Live);
   const {previewDate,setPreviewDate} = useContext(Live);
@@ -277,9 +277,8 @@ function Home() {
   }
   const fresh = !saved.customers.length && !rows.length;
   const box = more => <div onPaste={paste} onInput={event => { if (!event.target.value) pasted.current = false; }}>
-    <Composer {...more} recording={!!voice.phase} dictate={dictate} submit={(text, question, spoken) => {
-      if (question) ask(text,spoken);
-      else if (pasted.current) startUpdate(text, "customer");
+    <Composer {...more} recording={!!voice.phase} dictate={dictate} submit={text => {
+      if (pasted.current) startUpdate(text, "customer");
       else startAdd(text) || startUpdate(text, "owner");
       pasted.current = false;
     }}/>
@@ -803,7 +802,7 @@ function industryExamples(name){
   ];
 }
 function NewUpdate({ start }) {
-  const { saved, me, dictate, startAdd, language, setLanguage,voice,countPlan } = useContext(Live);
+  const { saved, me, dictate, startAdd, askOrma, language, setLanguage,voice,countPlan } = useContext(Live);
   const [form, setForm] = useState({ text: start?.text ?? "", speaker: start?.speaker ?? "customer", source: "whatsapp", customerId: "", isSample: false });
   const [found, setFound] = useState(null);
   const [status, setStatus] = useState("");
@@ -885,6 +884,7 @@ function NewUpdate({ start }) {
     </details>
     <div ref={results} className="results"><p role="status">{status}</p>
       {found && <React.Fragment key={found.at}>
+        {found.speaker === "owner" && /[?？]\s*$/.test(form.text) && <p>Is this a question for Orma? <button type="button" className="plain" onClick={() => askOrma(form.text.trim())}>Ask Orma this question<MessageCircle/></button></p>}
         {nothing && <><p>Nothing to save was found.</p><button type="button" className="outline" onClick={() => setByHand(true)}>Add what Orma missed<Plus/></button></>}
         {(!!groups.length || !!found.data.updates.length) && <h2>Check the details</h2>}
         {found.data.questions.map(text => <p key={text} className="error">Question for you: {text}</p>)}
@@ -1005,6 +1005,11 @@ export function Workspace({ me: person, signedOut }) {
     if(reply.playable)voice.autoplay(reply,spoken,ticket);
     setConversation(previous => [...previous.slice(0, -1), reply]);
   }
+  // Someone who types a question on Home gets it in the chat, ready to send.
+  function askOrma(text) {
+    setQuestion(text);
+    setChatOpen(true);
+  }
   function startUpdate(text, speaker) {
     setUpdate({ text, speaker });
     setChatOpen(false);
@@ -1035,7 +1040,7 @@ export function Workspace({ me: person, signedOut }) {
   // The first business page stands alone. Orma’s own screens come after it.
   const settingUp = name==="business" && firstVisit.current;
   const mood=voice.phase==="Listening"?"listening":voice.phase||pending?"thinking":voice.speaking?"speaking":/saved|done/i.test(message)?"saved":chatOpen && conversation.at(-1)?.summary.endsWith("?")?"curious":"idle";
-  return <Live.Provider value={{ me, saved, changed, dictate, ask, startUpdate, startAdd, language, setLanguage, voice,setGuide,previewDate,setPreviewDate,finishSetup,plan,countPlan,first:firstVisit.current }}>
+  return <Live.Provider value={{ me, saved, changed, dictate, askOrma, startUpdate, startAdd, language, setLanguage, voice,setGuide,previewDate,setPreviewDate,finishSetup,plan,countPlan,first:firstVisit.current }}>
     {!settingUp && <aside className="live-sidebar" data-mood={mood}><span className="brand"><Elephant/>Orma</span><p>{me.email}</p>
       <nav aria-label="Main navigation">{navigation.map(([key, label, Icon]) => {
         const selected = key === name || (key==="account" && ["business","memory"].includes(name)) || (key === "customers" && ["customer","add"].includes(name));
