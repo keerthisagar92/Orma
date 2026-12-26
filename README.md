@@ -106,6 +106,7 @@ Never put real values in this repository.
 | `SARVAM_API_KEY` | No | Turns on voice |
 | `BREVO_API_KEY`, `ORMA_EMAIL_FROM` | No | Turn on the 9:15 am email fallback of what is due. The second is the sender address confirmed in Brevo |
 | `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` | No | Turn on the 9:15 am Web Push morning briefing. `VAPID_SUBJECT` is a contact address such as `mailto:you@example.com` |
+| `WA_ACCESS_TOKEN`, `WA_PHONE_NUMBER_ID`, `WA_VERIFY_TOKEN`, `WA_APP_SECRET` | No | Turn on the `/api/whatsapp/webhook` forward bot (Meta Cloud API). `WA_APP_SECRET` is optional and verifies `X-Hub-Signature-256` |
 | `POSTHOG_KEY`, `POSTHOG_HOST` | No | Turns on usage counts |
 | `ORMA_AI_PER_PERSON` | No | AI requests per person per day. Usually 20 |
 | `ORMA_AI_PER_DAY` | No | AI requests per day for everyone. Usually 500 |

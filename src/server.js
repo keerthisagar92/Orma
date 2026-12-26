@@ -13,6 +13,7 @@ import { createPlanner, hideName, OwnerChoice } from './planner.js';
 import { tokenCounts } from './tokens.js';
 import { readPushEndpoint, readPushSubscription, sendPushBriefing, writePushBriefing } from './push.js';
 import { checkReply, replyRules, replySchema } from './replies.js';
+import { extractIncomingMessages, formatWhatsAppReply, verifyWaPromises, verifyWebhookQuery, verifyWebhookSignature, waReaderSchema } from './whatsapp.js';
 import { sendNotification, setVapidDetails } from 'web-push';
 
 const env = name => process.env[name]?.trim() ?? '';
@@ -53,6 +54,10 @@ const assets = new Map(await Promise.all([
 const emailReady = Boolean(env('BREVO_API_KEY') && env('ORMA_EMAIL_FROM'));
 const pushReady = Boolean(env('VAPID_PUBLIC_KEY') && env('VAPID_PRIVATE_KEY') && env('VAPID_SUBJECT'));
 if (pushReady) setVapidDetails(env('VAPID_SUBJECT'), env('VAPID_PUBLIC_KEY'), env('VAPID_PRIVATE_KEY'));
+const waReady = Boolean(env('WA_ACCESS_TOKEN') && env('WA_PHONE_NUMBER_ID') && env('WA_VERIFY_TOKEN'));
+const waSeen = new Set();
+const waDaily = new Map();
+const waLimitPerDay = 20;
 let planner = null;
 let auth = null;
 if (missing.length) {
@@ -750,6 +755,82 @@ async function answer(userId, question, { promises, deals, customers, business, 
   }
 }
 
+async function sendWhatsAppText(to, body) {
+  const response = await fetch(`https://graph.facebook.com/v22.0/${env('WA_PHONE_NUMBER_ID')}/messages`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${env('WA_ACCESS_TOKEN')}`, 'Content-Type': 'application/json' },
+    signal: AbortSignal.timeout(15_000),
+    body: JSON.stringify({ messaging_product: 'whatsapp', to, type: 'text', text: { body: body.slice(0, 4000) } }),
+  });
+  if (!response.ok) console.error('WhatsApp send failed', response.status);
+}
+
+async function downloadWhatsAppMedia(mediaId) {
+  const headers = { Authorization: `Bearer ${env('WA_ACCESS_TOKEN')}` };
+  const meta = await fetch(`https://graph.facebook.com/v22.0/${mediaId}`, { headers, signal: AbortSignal.timeout(15_000) });
+  if (!meta.ok) throw new Error('Could not read WhatsApp audio metadata');
+  const { url } = await meta.json();
+  if (!url) throw new Error('No WhatsApp media URL');
+  const audio = await fetch(url, { headers, signal: AbortSignal.timeout(25_000) });
+  if (!audio.ok) throw new Error('Could not download WhatsApp audio');
+  const bytes = Buffer.from(await audio.arrayBuffer());
+  if (!bytes.length || bytes.length > 2 * 1024 * 1024) throw new Error('Voice note too large or empty');
+  return bytes;
+}
+
+async function handleWhatsAppMessage(msg) {
+  if (waSeen.has(msg.id)) return;
+  waSeen.add(msg.id);
+  if (waSeen.size > 500) waSeen.delete(waSeen.values().next().value);
+  const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
+  const bucketKey = `${today}:${msg.from}`;
+  const used = waDaily.get(bucketKey) ?? 0;
+  if (used >= waLimitPerDay) {
+    return sendWhatsAppText(msg.from, 'Daily test limit reached for this number. Try again tomorrow.');
+  }
+  waDaily.set(bucketKey, used + 1);
+  if (waDaily.size > 500) waDaily.clear();
+  try {
+    let rawText = msg.kind === 'text' ? msg.text : '';
+    let transcribed = false;
+    if (msg.kind === 'audio') {
+      if (!env('SARVAM_API_KEY')) return sendWhatsAppText(msg.from, 'Voice notes are not set up yet. Forward a text message instead.');
+      const audio = await downloadWhatsAppMedia(msg.mediaId);
+      const mime = voiceTypes[msg.mimeType] ? msg.mimeType : 'audio/ogg';
+      rawText = await transcribe(audio, mime, null);
+      transcribed = true;
+    }
+    const clean = maskDetails((rawText ?? '').trim()).slice(0, 6000);
+    if (!clean) return sendWhatsAppText(msg.from, 'Could not read any words from that message.');
+    const calendar = Array.from({ length: 7 }, (_, index) => {
+      const date = new Date(`${today}T00:00:00Z`);
+      date.setUTCDate(date.getUTCDate() + index);
+      return `${date.toLocaleDateString('en-GB', { timeZone: 'UTC', weekday: 'long' })} ${date.toISOString().slice(0, 10)}`;
+    });
+    const result = await openai('responses', JSON.stringify({
+      model: readerModel,
+      instructions: [
+        'You are Orma Reader handling a forwarded WhatsApp message or voice note.',
+        'Extract each distinct promise made by the owner or customer. Never invent a person, action, date, price, or quote.',
+        'Copy a short exact quote from the message into evidence for every promise. Leave due_date null when no date is clear.',
+        `Today in India is ${calendar[0]}. Upcoming dates: ${calendar.join(', ')}.`,
+      ].join(' '),
+      input: clean,
+      text: { format: { type: 'json_schema', name: 'orma_wa_result', strict: true, schema: waReaderSchema } },
+      max_output_tokens: 2000,
+      store: false,
+      // No owner is known here, and the sender's number must not reach PostHog.
+    }), 'application/json', { userId: 'whatsapp', task: 'read WhatsApp message' });
+    const parsed = JSON.parse((result.output ?? []).flatMap(item => item.content ?? [])
+      .filter(part => part.type === 'output_text').map(part => part.text).join(''));
+    const verified = verifyWaPromises(parsed, clean);
+    await sendWhatsAppText(msg.from, formatWhatsAppReply(verified, { appUrl: baseUrl, transcribed }));
+  } catch (error) {
+    console.error('WhatsApp message handling failed', error.name);
+    await sendWhatsAppText(msg.from, 'Orma could not read that message right now. Try again in a moment.').catch(() => {});
+  }
+}
+
 const server = createServer(async (request, response) => {
   response.setHeader('Cache-Control', 'no-store');
   response.setHeader('X-Content-Type-Options', 'nosniff');
@@ -760,6 +841,30 @@ const server = createServer(async (request, response) => {
       return reply(response, 200, { ok: true });
     }
     const [path, query = ''] = request.url.split('?');
+    if (path === '/api/whatsapp/webhook') {
+      if (request.method === 'GET') {
+        const challenge = waReady ? verifyWebhookQuery(query, env('WA_VERIFY_TOKEN')) : null;
+        if (!challenge) return reply(response, 403, { error: 'Forbidden' });
+        response.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8' });
+        return response.end(challenge);
+      }
+      if (request.method === 'POST') {
+        if (!waReady) return reply(response, 503, { error: 'WhatsApp webhook is not set up.' });
+        const raw = await readBody(request, 256 * 1024);
+        if (!verifyWebhookSignature(raw, request.headers['x-hub-signature-256'], env('WA_APP_SECRET'))) {
+          return reply(response, 401, { error: 'Invalid signature' });
+        }
+        let payload = null;
+        try { payload = JSON.parse(raw.toString('utf8')); } catch { return reply(response, 400, { error: 'Invalid JSON' }); }
+        // Ack immediately so Meta does not retry while AI/transcription runs.
+        reply(response, 200, { ok: true });
+        for (const msg of extractIncomingMessages(payload)) {
+          // Without this catch, one failed reply would stop the whole server.
+          handleWhatsAppMessage(msg).catch(error => console.error('WhatsApp reply failed', error.name));
+        }
+        return;
+      }
+    }
     const triedDemo = /(?:^|; *)orma_demo=1(?:;|$)/.test(request.headers.cookie || '');
     // A shared page is the same app, which reads the token from the address. It must not be listed by search engines.
     const sharedPage = /^\/p\/[\w-]{32}$/.test(path);
