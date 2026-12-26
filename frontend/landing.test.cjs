@@ -134,9 +134,11 @@ const sent=page.waitForRequest(/\/auth\/google/);await join.click();
 assert.match((await sent).url(),/\/auth\/google\?agreed=2026-/);
 await open();await click('Create account');
 assert.equal(await page.getByText('Just looking?').count(),0);
-const [terms,privacy]=[await page.getByRole('button',{name:'Terms',exact:true}).boundingBox(),await page.getByRole('button',{name:'Privacy Policy',exact:true}).boundingBox()];
+// Both are read at the same instant, because the page is still sliding in.
+const [terms,privacy]=await page.locator('.policies button[aria-expanded]').evaluateAll(all=>all.map(one=>({name:one.textContent,y:one.getBoundingClientRect().y})));
+assert.deepEqual([terms.name,privacy.name],['Terms','Privacy Policy']);
 assert.equal(terms.y,privacy.y,'Terms and Privacy Policy are not on one line');
-await click('Privacy Policy');await page.getByText('What Orma saves:').waitFor();await fits();
+await click('Privacy Policy');await page.getByText('What Orma saves:').waitFor();await page.getByText('Brevo sends it for us').waitFor();await fits();
 await click('Terms');await page.getByText(/Keep your own records/).waitFor();await fits();
 signed=true;await open();await page.getByRole('checkbox').waitFor();assert.ok(await page.getByRole('button',{name:'Agree and continue'}).isDisabled());
 signed=false;await open();await click('Sign in');await page.getByText('Last used').waitFor();
