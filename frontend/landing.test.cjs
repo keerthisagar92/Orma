@@ -98,6 +98,9 @@ if(page.viewportSize().width<=850)for(const [name,,,tap] of sizes)assert.ok(tap>
 assert.equal(sizes.filter(size=>size[1]).length,1);
 // The customer's side, and their answer coming back.
 // Promises are chosen for the page in the same place as its link.
+// Less common deal actions stay behind one button until they are needed.
+for(const name of ['They said yes','Finished','They said no'])assert.ok(!await page.getByRole('button',{name,exact:true}).isVisible(),name+' should wait in the menu');
+await page.getByText('Update this deal',{exact:true}).click();await page.getByRole('button',{name:'They said yes',exact:true}).waitFor();await fits();
 await page.getByText(/^Share a page with/).click();const tick=page.getByRole('checkbox',{name:/^Call Meera/});assert.ok(!await tick.isChecked());await tick.check();await see('Saved. Your customer can see this promise on the page.');assert.ok(await tick.isChecked());await fits();
 await click('Create the link');await click('Preview shared page');await page.getByRole('heading',{name:'Hi, Meera'}).waitFor();await see('Call Meera');await fits();
 await click('Yes, go ahead');await see(/Waiting for Anu/);await page.getByRole('button',{name:/^Back to/}).click();await click('Record their yes');await see('Saved. This deal is in progress.');
@@ -106,7 +109,7 @@ const ask=page.locator('article').filter({hasText:'Does the quote include instal
 await click('New update');await page.getByText('Who, where from, and language').click();await page.getByLabel('Who is it about?').selectOption({label:'Arun Das, Willow House'});await page.getByLabel('Customer update').fill('Is installation included in the quote?');await click('Read this update');await click('Save');await saved();
 await click('Open the customer page');await see(/^Based on your reply to Meera Nair/);assert.equal(await page.getByLabel('Draft reply (not sent)').inputValue(),'Yes, installation is included.');
 await nav('Customers');await click('Add customer');await page.getByLabel('Name',{exact:true}).fill('Zoya');await page.getByLabel('Company (optional)').fill('Lotus Cafe');await page.getByLabel(/What are they buying/).fill('Signboard');await click('Save');
-await page.getByRole('heading',{name:'Signboard'}).waitFor();await page.getByText(/^Share a page with/).click();await see('Nothing to agree to yet.');await click('Create the link');await click('Preview shared page');
+await page.getByRole('heading',{name:'Signboard'}).waitFor();await page.getByText('Update this deal',{exact:true}).click();await page.getByText(/^Share a page with/).click();await see('Nothing to agree to yet.');await click('Create the link');await click('Preview shared page');
 await see('There is nothing to agree to yet.');assert.equal(await page.getByRole('button',{name:/Yes, go ahead|No, thank you/}).count(),0);await page.getByRole('button',{name:/^Back to/}).click();
 await nav('Customers');await click('Companies');assert.match(await page.locator('main').innerText(),/Lotus Cafe\s+1 contact /);
 for(const name of ['Deals','Settings','Home']){await nav(name);await page.getByRole('heading',{level:1}).waitFor();await fits()}

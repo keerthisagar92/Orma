@@ -17,8 +17,8 @@ const owedNames = { owner: "You", customer: "Customer", unclear: "Not clear" };
 import {DealFilters, statusNames} from "./deal-filters.jsx";
 import { priceLabel, readAmount, rupees } from "../src/amounts.js";
 import { noticeVersion } from "../src/notice.js";
-const dealGroup = deal => deal.status === "closed" ? (deal.outcome === "lost" ? "lost" : "completed") : deal.status;
-const dealLabel = deal => (deal.outcome === "accepted" && deal.status !== "in_progress" ? "Confirmed · " : "") + statusNames[dealGroup(deal)];
+const dealGroup = deal => deal.status === "closed" ? "closed" : deal.status;
+const dealLabel = deal => deal.status === "closed" ? (deal.outcome === "lost" ? "Lost" : "Completed") : (deal.outcome === "accepted" ? "Confirmed · " : "") + statusNames[dealGroup(deal)];
 const detailNames = { preference: "Preference", decider: "Who decides", question: "Question or worry", date: "Important date", contact: "How to reach them" };
 const newsNames = { said_yes: "They said yes", said_no: "They said no", finished: "Everything is finished", value: "Price of the whole deal" };
 const scopeNames = { included: "Included", on_hold: "On hold", dropped: "Not included" };
@@ -303,25 +303,64 @@ function Home() {
   </>;
 }
 
+const dealStatuses = Object.keys(statusNames);
+function DealBoard({ saved, filter }) {
+  const firstStatus = filter !== "all" ? filter : dealStatuses.find(status => saved.deals.some(deal => dealGroup(deal) === status)) ?? dealStatuses[0];
+  const [mobileStatus, setMobileStatus] = useState(firstStatus);
+  const byStatus = status => saved.deals.filter(deal => dealGroup(deal) === status);
+  const openDeal = deal => go(`#customer/${deal.customer_id}`);
+  const statuses = filter === "all" ? dealStatuses : [filter];
+  return <section className="deal-board" aria-label="Deals by status">
+    <div className="deal-board-tabs" role="tablist" aria-label="Deal status">
+      {dealStatuses.map(status => <button key={status} role="tab" aria-selected={mobileStatus === status} className={mobileStatus === status ? "active" : ""} onClick={() => setMobileStatus(status)}>
+        {statusNames[status]} <span>{byStatus(status).length}</span>
+      </button>)}
+    </div>
+    <div className="deal-board-columns">
+      {statuses.map(status => {
+        const deals = byStatus(status);
+        return <section key={status} className={"deal-board-column" + (mobileStatus === status ? " selected" : "")} aria-labelledby={`deal-status-${status}`}>
+          <header><h2 id={`deal-status-${status}`}>{statusNames[status]}</h2><span>{deals.length}</span></header>
+          <div className="deal-board-cards">
+            {deals.map(deal => {
+              const customer = saved.customers.find(item => item.id === deal.customer_id);
+              const next = deal.next && `Next: ${deal.next.promise_text}`;
+              return customer && <button type="button" className="deal-board-card" key={deal.id} onClick={() => openDeal(deal)}>
+                <strong>{dealTitle(deal)}</strong>
+                <span>{nameOf(customer)}</span>
+                {deal.status === "closed" && <em className={deal.outcome === "lost" ? "deal-outcome lost" : "deal-outcome completed"}>{deal.outcome === "lost" ? "Lost" : "Completed"}</em>}
+                {(deal.value_text || next || deal.why) && <small>{deal.value_text || next || deal.why}</small>}
+                <ChevronRight aria-hidden="true" />
+              </button>;
+            })}
+            {!deals.length && <p className="deal-board-empty">No deals here yet.</p>}
+          </div>
+        </section>;
+      })}
+    </div>
+  </section>;
+}
+
 function Deals({ part }) {
   const { saved } = useContext(Live);
+  const [view, setView] = useState("board");
   const filter = Object.hasOwn(statusNames, part ?? "") ? part : "all";
   const matching = name => saved.deals.filter(deal => name === "all" || dealGroup(deal) === name);
   const rank = Object.keys(statusNames);
   const deals = matching(filter).sort((one, other) => rank.indexOf(dealGroup(one)) - rank.indexOf(dealGroup(other)));
-  return <><div className="section-heading"><h1 tabIndex={-1}>Deals</h1><div className="actions"><button type="button" className="outline" onClick={() => go("#add/deal")}>New deal<Plus/></button><NewUpdateButton/></div></div><p>Open a deal to see what you promised, what you’re waiting for and why.</p>
+  return <><div className="section-heading"><h1 tabIndex={-1}>Deals</h1><div className="actions"><div className="deal-view-toggle" role="group" aria-label="Deals view"><button type="button" className={view === "board" ? "active" : ""} aria-pressed={view === "board"} onClick={() => setView("board")}>Board</button><button type="button" className={view === "list" ? "active" : ""} aria-pressed={view === "list"} onClick={() => setView("list")}>List</button></div><button type="button" className="outline" onClick={() => go("#add/deal")}>New deal<Plus/></button></div></div><p>Open a deal to see what you promised, what you’re waiting for and why.</p>
     <DealFilters filter={filter} matching={matching} change={name=>go(name==="all"?"#deals":"#deals/"+name)}/>
-    <div className="relationship-list">{deals.map(deal => {
+    {view === "board" ? <DealBoard saved={saved} filter={filter}/> : <div className="relationship-list deal-list">{deals.map(deal => {
       const customer = saved.customers.find(item => item.id === deal.customer_id);
       const next = deal.next && `Next: ${deal.next.promise_text} (${owedNames[deal.next.owed_by].toLowerCase()}${deal.next.due_at ? `, ${shortDay(deal.next.due_at)}` : ""})`;
       return customer && <Row key={deal.id} customer={customer} title={nameOf(customer)} deal={deal} text={[dealTitle(deal), deal.value_text, deal.status === "needs_you" ? deal.why : next || deal.why].filter(Boolean).join(" · ")}/>;
-    })}{!deals.length && <div className="list-empty"><p>{saved.deals.length ? "No deals here." : "No deals yet. Choose New deal to get started."}</p></div>}</div></>;
+    })}{!deals.length && <div className="list-empty"><p>{saved.deals.length ? "No deals here." : "No deals yet. Choose New deal to get started."}</p></div>}</div>}</>;
 }
 
 function Customers() {
   const { saved } = useContext(Live);
   const [search, setSearch] = useState("");
-  return <><div className="section-heading"><h1 tabIndex={-1}>Customers</h1><div className="actions"><button type="button" className="outline" onClick={() => go("#add")}>Add customer<Plus/></button><NewUpdateButton/></div></div>
+  return <><div className="section-heading"><h1 tabIndex={-1}>Customers</h1><div className="actions"><button type="button" className="outline" onClick={() => go("#add")}>Add customer<Plus/></button></div></div>
     <Directory people={saved.customers.map(p=>({...p,note:[p.note,remember(p)].filter(Boolean).join(" ")}))}
       deals={saved.deals.map(d=>({id:d.customer_id,title:dealTitle(d),closed:d.status==="closed",status:dealLabel(d),value:d.value_text,amount:d.value_amount}))}
       tasks={livePriorities(saved,isoDay(Date.now()))} open={id=>go("#customer/"+id)} history={p=><History id={p.id}/>}>
@@ -490,6 +529,7 @@ function DealCard({ deal }) {
     <Scope deal={deal}/>
     {saved.messages.filter(message => message.deal_id === deal.id).map(message => <PageMessage key={message.id} message={message}/>)}
     {promises.filter(isOpen).map(promise => <PromiseCard key={promise.id} promise={promise}/>)}
+    <details className="deal-menu"><summary>Update this deal</summary>
     <div className="actions">{deal.status === "closed" ? outcome("Reopen this deal", "open", "Reopened. The change is saved.") : <>
       {deal.outcome === "accepted" ? outcome("They have not said yes", "open", "Change saved.") : outcome("They said yes", "accepted", "Saved. This deal is in progress.")}
       {outcome("Finished", "won", "Saved. This deal is closed as won.")}
@@ -497,7 +537,7 @@ function DealCard({ deal }) {
     <details><summary>Change title or price</summary><Fill label="Save" save={async read => { await call("/api/deals/save", { dealId: deal.id, title: read("title"), value: read("value"), amount: readAmount(read("amount")) }); return "Saved."; }}>
       <label>What they are buying<input name="title" maxLength={60} defaultValue={deal.title ?? ""}/></label>
       <PriceInputs key={`${deal.value_text}/${deal.value_amount}`} label="Price of the whole deal" text={deal.value_text} amount={deal.value_amount}/></Fill></details>
-    <ShareBox deal={deal} promises={promises}/>
+    <ShareBox deal={deal} promises={promises}/></details>
     {!!finished.length && <details><summary>Finished promises ({finished.length})</summary>{finished.map(promise => <PromiseCard key={promise.id} promise={promise}/>)}</details>}
   </section>;
 }

@@ -29,7 +29,7 @@ const assert=require("node:assert/strict");
  await p.getByText(d.faq[1],{exact:true}).first().waitFor();
  // The one-tap examples must all read well.
  for(let example=0;example<3;example++){
- await nav("Deals");await click("New update");
+ await nav("Deals");await p.getByRole("heading",{name:"Deals",exact:true}).waitFor();await p.evaluate(()=>{location.hash="#new"});
  await p.getByText("Try a made-up example").click();
  await p.locator(".memory-entry").nth(example).click();
  await p.getByText("Check the details").waitFor();

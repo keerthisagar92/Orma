@@ -156,7 +156,7 @@ async function exercise(browser,width){
   await page.getByText('Total deal value ₹1,20,500.50, 1 not counted').waitFor();
   await fits();
   await click('Deals');
-  await page.getByRole('button',{name:'Completed 3 · ₹1,20,500.50, 1 not counted'}).waitFor();
+  await page.getByRole('button',{name:'Closed 3 · ₹1,20,500.50, 1 not counted'}).waitFor();
   // Adding by button and by typing. The same person is asked about before anything is sent.
   await click('Customers');await click('Add customer');
   await page.getByLabel('Name',{exact:true}).fill('asha');await click('Save');
