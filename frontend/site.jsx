@@ -346,7 +346,7 @@ function Deals({ part }) {
   const deals = matching(filter).sort((one, other) => rank.indexOf(dealGroup(one)) - rank.indexOf(dealGroup(other)));
   return <><div className="section-heading"><h1 tabIndex={-1}>Deals</h1><div className="actions"><div className="deal-view-toggle" role="group" aria-label="Deals view"><button type="button" className={view === "board" ? "active" : ""} aria-pressed={view === "board"} onClick={() => setView("board")}>Board</button><button type="button" className={view === "list" ? "active" : ""} aria-pressed={view === "list"} onClick={() => setView("list")}>List</button></div><button type="button" className="outline" onClick={() => go("#add/deal")}>New deal<Plus/></button></div></div><p>Open a deal to see what you promised, what you’re waiting for and why.</p>
     <DealFilters filter={filter} matching={matching} change={name=>go(name==="all"?"#deals":"#deals/"+name)}/>
-    {view === "board" ? <DealBoard saved={saved} filter={filter}/> : <div className="relationship-list deal-list">{deals.map(deal => {
+    {view === "board" && saved.deals.length ? <DealBoard saved={saved} filter={filter}/> : <div className="relationship-list deal-list">{deals.map(deal => {
       const customer = saved.customers.find(item => item.id === deal.customer_id);
       const next = deal.next && `Next: ${deal.next.promise_text} (${owedNames[deal.next.owed_by].toLowerCase()}${deal.next.due_at ? `, ${shortDay(deal.next.due_at)}` : ""})`;
       return customer && <Row key={deal.id} customer={customer} title={nameOf(customer)} deal={deal} text={[dealTitle(deal), deal.value_text, deal.status === "needs_you" ? deal.why : next || deal.why].filter(Boolean).join(" · ")}/>;

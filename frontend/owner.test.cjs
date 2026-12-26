@@ -78,6 +78,8 @@ async function exercise(browser,width){
   await click('Home');
   await page.getByRole('heading',{name:'What did you last agree with a customer?'}).waitFor();
   assert.equal(await page.locator('.brief,.week').count(),0);
+  // A new owner's Deals page says what to do instead of showing nothing.
+  await click('Deals');await see('No deals yet. Choose New deal to get started.');await click('Home');
   // One way to see an example, and it is marked as made up.
   assert.equal(await page.getByRole('button',{name:/^Try: /}).count(),0);
   await click('See an example');
