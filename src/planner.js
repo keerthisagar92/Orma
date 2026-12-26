@@ -280,6 +280,22 @@ CREATE TABLE IF NOT EXISTS orma_push_subscriptions (
 );
 CREATE INDEX IF NOT EXISTS orma_push_subscriptions_user ON orma_push_subscriptions (user_id);
 
+-- The WhatsApp number an owner forwards from, and the one-time code that proves it is theirs.
+ALTER TABLE orma_users ADD COLUMN IF NOT EXISTS wa_number text UNIQUE;
+ALTER TABLE orma_users ADD COLUMN IF NOT EXISTS wa_code text;
+ALTER TABLE orma_users ADD COLUMN IF NOT EXISTS wa_code_until timestamptz;
+-- Messages forwarded on WhatsApp, until the owner reviews them. found: what the Reader made of it on the day it came,
+-- so “tomorrow” still means the right day when it is reviewed later.
+CREATE TABLE IF NOT EXISTS orma_inbox (
+  id uuid PRIMARY KEY,
+  user_id uuid NOT NULL REFERENCES orma_users(id) ON DELETE CASCADE,
+  wa_id text NOT NULL UNIQUE,
+  text text NOT NULL,
+  found jsonb,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS orma_inbox_user ON orma_inbox (user_id, created_at);
+
 -- Owner data is read and written as orma_app, which only ever sees the current owner's rows.
 -- Row security also keeps these tables out of Supabase's public data API.
 DO $$ BEGIN
@@ -288,7 +304,7 @@ END $$;
 GRANT orma_app TO CURRENT_USER;
 GRANT USAGE ON SCHEMA public TO orma_app;
 GRANT SELECT, INSERT, UPDATE, DELETE ON orma_promises, orma_next_steps, orma_events, orma_corrections,
-  orma_customers, orma_deals, orma_deal_events, orma_details, orma_business, orma_answers, orma_shares, orma_share_messages, orma_reviews, orma_sent, orma_scope, orma_push_subscriptions TO orma_app;
+  orma_customers, orma_deals, orma_deal_events, orma_details, orma_business, orma_answers, orma_shares, orma_share_messages, orma_reviews, orma_sent, orma_scope, orma_push_subscriptions, orma_inbox TO orma_app;
 -- Kept apart from people, so deleting an account does not lower the day's total.
 CREATE TABLE IF NOT EXISTS orma_ai_days (day date PRIMARY KEY, calls int NOT NULL);
 ALTER TABLE orma_ai_days ADD COLUMN IF NOT EXISTS spoken int NOT NULL DEFAULT 0;
@@ -347,6 +363,10 @@ CREATE POLICY own_rows ON orma_scope TO orma_app
 ALTER TABLE orma_push_subscriptions ENABLE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS own_rows ON orma_push_subscriptions;
 CREATE POLICY own_rows ON orma_push_subscriptions TO orma_app
+  USING (user_id = nullif(current_setting('orma.user_id', true), '')::uuid);
+ALTER TABLE orma_inbox ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS own_rows ON orma_inbox;
+CREATE POLICY own_rows ON orma_inbox TO orma_app
   USING (user_id = nullif(current_setting('orma.user_id', true), '')::uuid);
 ALTER TABLE orma_answers ENABLE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS own_rows ON orma_answers;
@@ -1185,7 +1205,7 @@ export async function createPlanner(databaseUrl, openai, { perPerson, perDay, sp
     },
     // Everything the pages show. shortcut: reads all of an owner's rows, up to the limits below; add paging if anyone nears them.
     async overview(userId, now = new Date()) {
-      const [customers, deals, promises, details, steps, history, business, answers, shares, messages, reviews, style, scope, changes] = await asUser(userId, async client => {
+      const [customers, deals, promises, details, steps, history, business, answers, shares, messages, reviews, style, scope, changes, inbox] = await asUser(userId, async client => {
         const results = [];
         for (const sql of [
           'SELECT id, name, company, is_sample, note, drafts_paused, created_at FROM orma_customers ORDER BY created_at DESC LIMIT 300',
@@ -1218,6 +1238,7 @@ export async function createPlanner(databaseUrl, openai, { perPerson, perDay, sp
           scopeSql,
           // What is different from what was first agreed. A part that was included from the start is not a change.
           `SELECT * FROM (${scopeChangesSql} UNION ALL ${promiseChangesSql} WHERE e.kind IN ('moved', 'closed')) story WHERE info <> '/included' ORDER BY at DESC LIMIT 200`,
+          "SELECT id, text, found, created_at FROM orma_inbox WHERE created_at > now() - interval '7 days' ORDER BY created_at LIMIT 50",
         ]) results.push((await client.query(sql)).rows);
         return results;
       });
@@ -1248,6 +1269,7 @@ export async function createPlanner(databaseUrl, openai, { perPerson, perDay, sp
         reviews: reviews.map(review => review.unchanged),
         style_edits: style[0].edits,
         changes,
+        inbox,
       };
     },
     // One customer's story, newest first.
@@ -1338,6 +1360,38 @@ export async function createPlanner(databaseUrl, openai, { perPerson, perDay, sp
     async noMorningEmails() {
       await boss.createQueue(emailQueue);
       await boss.unschedule(emailQueue);
+    },
+    async startWhatsAppLink(userId, code) {
+      await pool.query("UPDATE orma_users SET wa_code = $2, wa_code_until = now() + interval '10 minutes' WHERE id = $1", [userId, code]);
+    },
+    // The code came from this number, so the number is this owner's. It leaves any other account it was on.
+    async linkWhatsApp(code, number) {
+      return inTransaction(async client => {
+        const owner = (await client.query('SELECT id FROM orma_users WHERE wa_code = $1 AND wa_code_until > now() FOR UPDATE', [code])).rows[0];
+        if (!owner) return null;
+        await client.query('UPDATE orma_users SET wa_number = NULL WHERE wa_number = $1', [number]);
+        await client.query('UPDATE orma_users SET wa_number = $2, wa_code = NULL, wa_code_until = NULL WHERE id = $1', [owner.id, number]);
+        return owner.id;
+      });
+    },
+    async unlinkWhatsApp(userId) {
+      await pool.query('UPDATE orma_users SET wa_number = NULL, wa_code = NULL, wa_code_until = NULL WHERE id = $1', [userId]);
+    },
+    async whatsAppOwner(number, noticeVersion) {
+      return (await pool.query(
+        'SELECT id, agreed_at IS NOT NULL AND notice_version = $2 AS agreed FROM orma_users WHERE wa_number = $1', [number, noticeVersion])).rows[0] ?? null;
+    },
+    async saveInbox(userId, { waId, text, found }) {
+      return (await asUser(userId, client => client.query(
+        'INSERT INTO orma_inbox (id, user_id, wa_id, text, found) VALUES ($1, $2, $3, $4, $5) ON CONFLICT (wa_id) DO NOTHING',
+        [randomUUID(), userId, waId, text, found && JSON.stringify(found)]))).rowCount === 1;
+    },
+    async doneInbox(userId, id) {
+      return (await asUser(userId, client => client.query('DELETE FROM orma_inbox WHERE id = $1', [id]))).rowCount === 1;
+    },
+    // The privacy notice promises seven days at most.
+    async clearInbox() {
+      await pool.query("DELETE FROM orma_inbox WHERE created_at < now() - interval '7 days'");
     },
     async savePushSubscription(userId, { endpoint, p256dh, auth }) {
       await pool.query(

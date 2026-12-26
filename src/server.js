@@ -1,3 +1,4 @@
+import { randomInt } from 'node:crypto';
 import { randomUUID } from 'node:crypto';
 import { gzipSync } from 'node:zlib';
 import { readFile } from 'node:fs/promises';
@@ -13,8 +14,8 @@ import { createPlanner, hideName, OwnerChoice } from './planner.js';
 import { tokenCounts } from './tokens.js';
 import { readPushEndpoint, readPushSubscription, sendPushBriefing, writePushBriefing } from './push.js';
 import { checkReply, replyRules, replySchema } from './replies.js';
-import { extractIncomingMessages, formatAddReply, formatWhatsAppReply, verifyWebhookQuery, verifyWebhookSignature } from './whatsapp.js';
-import { readAddRequest } from '../frontend/promise-draft.js';
+import { extractIncomingMessages, formatAddReply, formatWhatsAppReply, readLinkCode, verifyWebhookQuery, verifyWebhookSignature } from './whatsapp.js';
+import { readAddRequest, readForwardedAdd } from '../frontend/promise-draft.js';
 import { sendNotification, setVapidDetails } from 'web-push';
 
 const env = name => process.env[name]?.trim() ?? '';
@@ -55,7 +56,7 @@ const assets = new Map(await Promise.all([
 const emailReady = Boolean(env('BREVO_API_KEY') && env('ORMA_EMAIL_FROM'));
 const pushReady = Boolean(env('VAPID_PUBLIC_KEY') && env('VAPID_PRIVATE_KEY') && env('VAPID_SUBJECT'));
 if (pushReady) setVapidDetails(env('VAPID_SUBJECT'), env('VAPID_PUBLIC_KEY'), env('VAPID_PRIVATE_KEY'));
-const waReady = Boolean(env('WA_ACCESS_TOKEN') && env('WA_PHONE_NUMBER_ID') && env('WA_VERIFY_TOKEN'));
+const waReady = Boolean(env('WA_ACCESS_TOKEN') && env('WA_PHONE_NUMBER_ID') && env('WA_VERIFY_TOKEN') && env('WA_APP_SECRET'));
 const waSeen = new Set();
 const waDaily = new Map();
 const waLimitPerDay = 20;
@@ -71,6 +72,9 @@ if (missing.length) {
         maxPeople: limits.ORMA_MAX_PEOPLE,
       });
       planner = value;
+      const clearInbox = () => value.clearInbox().catch(error => console.error('Could not clear old WhatsApp messages', error.code ?? error.name));
+      clearInbox();
+      setInterval(clearInbox, 3_600_000).unref();
       await ((emailReady || pushReady) ? value.everyMorning(noticeVersion, sendMorningBriefing, { emailEnabled: emailReady, pushEnabled: pushReady }) : value.noMorningEmails());
       console.log('Planner connected to Supabase Postgres');
     })
@@ -839,6 +843,18 @@ async function sendWhatsAppText(to, body) {
   if (!response.ok) console.error('WhatsApp send failed', response.status);
 }
 
+// Orma's own WhatsApp number, asked once from Meta.
+let waNumber = '';
+async function ourWhatsAppNumber() {
+  if (waNumber) return waNumber;
+  const response = await fetch(`https://graph.facebook.com/v22.0/${env('WA_PHONE_NUMBER_ID')}?fields=display_phone_number`, {
+    headers: { Authorization: `Bearer ${env('WA_ACCESS_TOKEN')}` }, signal: AbortSignal.timeout(10_000),
+  }).catch(() => null);
+  const digits = String((await response?.json().catch(() => null))?.display_phone_number ?? '').replace(/\D/g, '');
+  if (!response?.ok || !digits) throw new HttpError(502, 'WhatsApp did not answer. Try again in a moment.');
+  return waNumber = digits;
+}
+
 async function downloadWhatsAppMedia(mediaId) {
   const headers = { Authorization: `Bearer ${env('WA_ACCESS_TOKEN')}` };
   const meta = await fetch(`https://graph.facebook.com/v22.0/${mediaId}`, { headers, signal: AbortSignal.timeout(15_000) });
@@ -865,24 +881,47 @@ async function handleWhatsAppMessage(msg) {
   waDaily.set(bucketKey, used + 1);
   if (waDaily.size > 500) waDaily.clear();
   try {
+    const code = msg.kind === 'text' && readLinkCode(msg.text);
+    if (code) {
+      const linked = await planner.linkWhatsApp(code, msg.from);
+      if (linked) track(linked, 'connected WhatsApp');
+      return await sendWhatsAppText(msg.from, linked
+        ? 'Connected. Forward a customer’s message or voice note here, and it will wait on your Orma Home page for you to check.'
+        : 'That code has run out or was already used. Get a new one in Orma: Settings, then Connect WhatsApp.');
+    }
+    // No AI is used, and nothing is kept, for a number that no owner has connected.
+    const owner = await planner.whatsAppOwner(msg.from, noticeVersion);
+    if (!owner) return await sendWhatsAppText(msg.from, `This number is not connected to Orma yet. Sign in, then open Settings and choose Connect WhatsApp:\n${baseUrl}/#account`);
+    if (!owner.agreed) return await sendWhatsAppText(msg.from, `Orma’s privacy notice has changed. Open Orma and accept it, then send this again:\n${baseUrl}`);
     let rawText = msg.kind === 'text' ? msg.text : '';
     let transcribed = false;
     if (msg.kind === 'audio') {
-      if (!env('SARVAM_API_KEY')) return sendWhatsAppText(msg.from, 'Voice notes are not set up yet. Forward a text message instead.');
+      if (!env('SARVAM_API_KEY')) return await sendWhatsAppText(msg.from, 'Voice notes are not set up yet. Forward a text message instead.');
       const audio = await downloadWhatsAppMedia(msg.mediaId);
       const mime = voiceTypes[msg.mimeType] ? msg.mimeType : 'audio/ogg';
       rawText = await transcribe(audio, mime, null);
       transcribed = true;
+      await countUse(owner, 'voice_notes');
     }
     const clean = maskDetails((rawText ?? '').trim()).slice(0, 6000);
-    if (!clean) return sendWhatsAppText(msg.from, 'Could not read any words from that message.');
-    const add = readAddRequest(clean);
-    if (add) return await sendWhatsAppText(msg.from, formatAddReply(add, { appUrl: baseUrl, transcribed }));
-    // No owner is known here, so nothing saved is used, and the sender's number must not reach PostHog.
-    const read = await readMessage(clean, { speaker: 'customer', saved: { open: [], customers: [] }, corrections: [], userId: 'whatsapp', task: 'read WhatsApp message' });
-    // “Create a new customer Rohan, he wants a kitchen” has no promise in it, but its first part still adds someone.
-    const start = !read.promises.length && readAddRequest(clean.split(/[,.;\n]/)[0]);
-    await sendWhatsAppText(msg.from, (start ? formatAddReply(start, { appUrl: baseUrl, transcribed }) : formatWhatsAppReply(read, { appUrl: baseUrl, transcribed })));
+    if (!clean) return await sendWhatsAppText(msg.from, 'Could not read any words from that message.');
+    let found = null;
+    // If reading fails or the daily limit is reached, the message still waits on Home, where it can be read later.
+    if (!readAddRequest(clean)) {
+      try {
+        if (!await planner.spendAi(owner.id)) {
+          const [saved, corrections] = await Promise.all([planner.listKnown(owner.id, null), planner.listCorrections(owner.id)]);
+          found = await readMessage(clean, { speaker: 'customer', saved, corrections, userId: owner.id, task: 'read WhatsApp message' });
+          await countUse(owner, 'updates');
+        }
+      } catch (error) {
+        console.error('WhatsApp message could not be read', error.name);
+      }
+    }
+    if (!await planner.saveInbox(owner.id, { waId: msg.id, text: clean, found })) return;
+    track(owner.id, 'forwarded message', { kind: msg.kind, read: Boolean(found) });
+    const add = readForwardedAdd(clean, found?.promises);
+    await sendWhatsAppText(msg.from, add ? formatAddReply(add, { appUrl: baseUrl, transcribed }) : formatWhatsAppReply(found, { appUrl: baseUrl, transcribed }));
   } catch (error) {
     console.error('WhatsApp message handling failed', error.name);
     await sendWhatsAppText(msg.from, 'Orma could not read that message right now. Try again in a moment.').catch(() => {});
@@ -1008,7 +1047,27 @@ const server = createServer(async (request, response) => {
     if (request.method === 'GET' && request.url === '/api/me') {
       const user = await signedIn(request, { beforeNotice: true });
       if (user.agreed) track(user.id, 'opened app');
-      return reply(response, 200, { email: user.email, agreed: Boolean(user.agreed), welcomed: user.welcomed, noticeVersion, contact: env('ORMA_CONTACT_EMAIL'), voice: Boolean(env('SARVAM_API_KEY')), dailyEmail: emailReady ? user.daily_email : null, push: pushReady });
+      return reply(response, 200, { email: user.email, agreed: Boolean(user.agreed), welcomed: user.welcomed, noticeVersion, contact: env('ORMA_CONTACT_EMAIL'), voice: Boolean(env('SARVAM_API_KEY')), dailyEmail: emailReady ? user.daily_email : null, push: pushReady, whatsapp: waReady ? { linked: user.wa_number?.slice(-4) ?? null } : null });
+    }
+    if (request.method === 'POST' && request.url === '/api/whatsapp/link') {
+      const user = await signedIn(request);
+      if (!waReady) throw new HttpError(503, 'WhatsApp is not set up here.');
+      const number = await ourWhatsAppNumber();
+      const code = String(randomInt(100_000, 1_000_000));
+      await planner.startWhatsAppLink(user.id, code);
+      return reply(response, 200, { code, number });
+    }
+    if (request.method === 'POST' && request.url === '/api/whatsapp/unlink') {
+      const user = await signedIn(request);
+      await planner.unlinkWhatsApp(user.id);
+      track(user.id, 'disconnected WhatsApp');
+      return reply(response, 200, { ok: true });
+    }
+    if (request.method === 'POST' && request.url === '/api/inbox/done') {
+      const user = await signedIn(request);
+      const id = (await readJsonBody(request, 1_000))?.id;
+      if (!isId(id) || !await planner.doneInbox(user.id, id)) throw new HttpError(404, 'This message is already dealt with.');
+      return reply(response, 200, { ok: true });
     }
     if (request.method === 'GET' && request.url === '/api/push/key') {
       await signedIn(request);

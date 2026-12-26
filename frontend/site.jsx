@@ -1,7 +1,7 @@
 // The live site: Google sign-in and each owner's own saved data, drawn with the same parts as the demo.
 import {useVoice} from "./voice.jsx";
 import {AddForm, Directory} from "./companies.jsx";
-import {readAddRequest} from "./promise-draft.js";
+import {readAddRequest,readForwardedAdd} from "./promise-draft.js";
 import React, { useContext, useEffect, useRef, useState } from "react";
 import { motion, MotionConfig } from "motion/react";
 import { ChevronDown, ArrowLeft, ArrowRight, BookOpen, Brain, Check, ChevronRight, Eye, House, MessageCircle, Mic, Plus, Send, UserRound, Users } from "lucide-react";
@@ -90,7 +90,7 @@ function NoticeList({ contact }) {
     <li><strong>If you record a voice note or question:</strong> use made-up details. Sarvam AI turns it into text, and may keep recordings and use them to improve its AI. Orma does not keep the recording, and cannot hide spoken details first.</li>
     <li><strong>If you listen to a reply:</strong> Sarvam AI gets the text of that reply, which can include a customer’s name, and turns it into speech. Spoken replies are off until you turn them on or tap Read aloud.</li>
     <li><strong>Morning briefing:</strong> if something is due or a deal needs you, Orma sends one briefing at 9:15 am. If you turn on browser notifications on a device, Orma saves that device’s push address and sends a lock-screen-safe alert with no customer names. Otherwise, Orma emails you a short list with customer names and promises; Brevo sends it for us, so it handles your email address and that list, and every email has a link to stop them.</li>
-    <li><strong>If you forward messages to Orma on WhatsApp:</strong> Orma only receives what you choose to forward, never your other chats. Those messages pass through Meta’s WhatsApp Business API (not end-to-end encrypted), OpenAI after phone numbers and emails are hidden, and Sarvam AI for voice notes. Orma does not save forwarded WhatsApp messages, voice notes or sender phone numbers.</li>
+    <li><strong>If you forward messages to Orma on WhatsApp:</strong> Orma only receives what you choose to forward, never your other chats. Those messages pass through Meta’s WhatsApp Business API (not end-to-end encrypted), OpenAI after phone numbers and emails are hidden, and Sarvam AI for voice notes. Orma saves your WhatsApp number until you disconnect it in Settings. It keeps each forwarded message, or the words of a voice note, and what it found in it until you save or dismiss it, or for 7 days at most. It does not keep the voice note.</li>
     <li><strong>What Orma hides first:</strong> phone numbers, emails and other long numbers in your text. It does not hide names. Please change customer names before you add a message. Orma reads the text as soon as you paste or record.</li>
     <li><strong>Never paste:</strong> health, religion, bank, ID or children’s details.</li>
     <li><strong>Where it is kept:</strong> our database is on Supabase and the app runs on Railway. We count actions, such as “promise saved”, with PostHog, without any of your text. In the demo we count actions the same way, under a random number for that visit, and use a one-day cookie to see whether a signup follows a demo.</li>
@@ -259,6 +259,18 @@ function CustomerRows({ customers, empty }) {
   })}{!customers.length && <div className="list-empty"><p>{empty}</p></div>}</div>;
 }
 
+// Messages forwarded on WhatsApp. All are listed, so none waits unseen behind another.
+function WhatsAppInbox() {
+  const { saved, openForwarded } = useContext(Live);
+  const items = saved.inbox ?? [];
+  if (!items.length) return null;
+  return <section className="wa-inbox"><h2>{items.length === 1 ? "1 message" : `${items.length} messages`} from WhatsApp</h2>
+    {items.map(item => <article key={item.id} className="page-message"><small>Forwarded {day(item.created_at)}</small><p>{item.text.length > 200 ? `${item.text.slice(0, 200)}…` : item.text}</p>
+      <div className="actions"><button type="button" className="primary" onClick={() => openForwarded(item)}>Review<ArrowRight/></button>
+        <Act cl="plain" run={async () => { await call("/api/inbox/done", { id: item.id }); return "Message dismissed."; }}>Dismiss</Act></div></article>)}
+  </section>;
+}
+
 function Home() {
   const { saved, dictate, startUpdate, startAdd, me, changed } = useContext(Live);
   const pasted = useRef(false);
@@ -290,6 +302,7 @@ function Home() {
       {!fresh && <TestDate live today={today} baseline={actual} change={value=>setPreviewDate(value===actual ? "" : value)}/>}
       </header>
     <div className="home-actions">
+    <WhatsAppInbox/>
     {fresh ? <section className="first-note"><h2>What did you last agree with a customer?</h2>
       {box({ placeholder: me.voice ? "Type, speak or paste a chat…" : "Type or paste a chat…" })}
       <div className="actions"><button type="button" className="outline" onClick={() => go("#add")}>Add a customer<Plus/></button>
@@ -377,7 +390,7 @@ function Add({ id, start: request }) {
     await changed(added.dealId ? "Deal saved." : customerId ? "Already saved. This is their page." : "Customer saved.");
     go(`#customer/${added.customerId}`);
   }
-  return <AddForm newDeal={newDeal} customers={saved.customers} customer={customer} start={request?.start} save={save} asUpdate={request && (() => startUpdate(request.text, "owner"))}
+  return <AddForm newDeal={newDeal} customers={saved.customers} customer={customer} start={request?.start} save={save} asUpdate={request && (() => startUpdate(request.text, "owner", request.inboxId))}
     price={<PriceInputs label="Price (optional)"/>}
     sample={<label className="check"><input type="checkbox" name="sample"/> This is made up. I’m only trying Orma.</label>}/>;
 }
@@ -667,6 +680,32 @@ function Memory() {
       {learned || saved.style_edits ? <Act run={async () => { await call("/api/lessons/forget", {}); return "Forgotten. The change is saved."; }}>Forget all of this</Act> : <p>Nothing yet.</p>}</article>
     <Hint>What Orma knows about each customer is on that customer’s page.</Hint></>;
 }
+// Connects the number an owner forwards from. The code goes from their own WhatsApp, which proves the number is theirs.
+function WhatsAppSetting() {
+  const { me } = useContext(Live);
+  const [linked, setLinked] = useState(me.whatsapp.linked);
+  const [link, setLink] = useState(null);
+  const check = () => call("/api/me").then(({ whatsapp }) => { setLinked(whatsapp?.linked ?? null); if (whatsapp?.linked) setLink(null); }, () => {});
+  // The owner leaves for WhatsApp and comes back, so it is checked again then.
+  useEffect(() => {
+    const back = () => document.visibilityState === "visible" && check();
+    check();
+    document.addEventListener("visibilitychange", back);
+    return () => document.removeEventListener("visibilitychange", back);
+  }, []);
+  return <article className="preferences"><h2>WhatsApp</h2>
+    {linked ? <><p>Connected to your number ending {linked}.</p>
+      <Hint>Forward a customer’s message or voice note to Orma on WhatsApp. It waits on Home until you check it.</Hint>
+      <div className="actions"><Act run={async () => { await call("/api/whatsapp/unlink", {}); setLinked(null); return "WhatsApp disconnected."; }}>Disconnect</Act></div></>
+    : link ? <><p>Send this message to Orma from the WhatsApp number you will forward from:</p><p><strong>LINK {link.code}</strong></p>
+      <Hint>It works once, for 10 minutes. Orma’s number is +{link.number}.</Hint>
+      <div className="actions"><a className="primary" href={`https://wa.me/${link.number}?text=LINK%20${link.code}`} target="_blank" rel="noreferrer">Open WhatsApp<ArrowRight/></a>
+        <button type="button" className="outline" onClick={check}>I’ve sent it</button></div></>
+    : <><Hint>Forward customers’ messages to Orma and they wait on Home for you to check, with nothing to paste.</Hint>
+      <div className="actions"><Act run={async () => { setLink(await call("/api/whatsapp/link", {})); }}>Connect WhatsApp</Act></div></>}
+  </article>;
+}
+
 function PushSetting() {
   const [support] = useState(pushSupport);
   const [state, setState] = useState("checking");
@@ -708,6 +747,7 @@ function Account() {
       <button onClick={()=>go("#business")}>Business profile<ChevronRight/></button>
       <button onClick={()=>go("#memory")}>Saved answers and learning<ChevronRight/></button>
     </article>
+    {me.whatsapp && <WhatsAppSetting/>}
     {!me.demo && me.push && <PushSetting/>}
     <article className="preferences"><h2>Voice on this device</h2>
       {me.voice && <label>Spoken input<select value={voice.language} onChange={e=>voice.setLanguage(e.target.value)}>{languages.map(Option)}</select></label>}
@@ -876,12 +916,13 @@ function industryExamples(name){
 function NewUpdate({ start }) {
   const { saved, me, dictate, startAdd, askOrma, language, setLanguage,voice,countPlan } = useContext(Live);
   const [form, setForm] = useState({ text: start?.text ?? "", speaker: start?.speaker ?? "customer", source: "whatsapp", customerId: "", isSample: false });
-  const [found, setFound] = useState(null);
+  // A forwarded message was already read on the day it came, so it is not read again.
+  const [found, setFound] = useState(() => start?.found ? { data: start.found, context: { person: "", source: "whatsapp", isSample: false }, speaker: start.speaker, at: Date.now() } : null);
   const [status, setStatus] = useState("");
   const [busy, setBusy] = useState(false);
   const [byHand, setByHand] = useState(false);
   const chosen = useRef(false);
-  const lastRead = useRef("");
+  const lastRead = useRef(start?.found ? start.text : "");
   const reading = useRef(false);
   const results = useRef(null);
   const set = more => setForm(previous => ({ ...previous, ...more }));
@@ -914,7 +955,7 @@ function NewUpdate({ start }) {
     reading.current = false;
     setBusy(false);
   }
-  useEffect(() => { if (start) read({}, "", true); }, []);
+  useEffect(() => { if (start?.found) requestAnimationFrame(() => results.current?.scrollIntoView()); else if (start) read({}, "", true); }, []);
 
   function edit(event) {
     const input = event.nativeEvent.inputType ?? "";
@@ -1028,6 +1069,12 @@ export function Workspace({ me: person, signedOut }) {
   useEffect(() => { if (!voice.phase && !voice.speaking && !pending) countPlan(); }, [voice.phase, voice.speaking, pending]);
   // result: the words to show, or { text, undo } when the change can be put back.
   async function changed(result) {
+    // Something from a forwarded message was saved or left out, so it stops waiting on Home.
+    const waiting = result && (update ?? adding)?.inboxId;
+    if (waiting) {
+      await call("/api/inbox/done", { id: waiting }).catch(() => {});
+      for (const set of [setUpdate, setAdding]) set(previous => previous && { ...previous, inboxId: null });
+    }
     const { text, undo: run } = result?.text ? result : { text: result };
     const ok=await load();
     if (!text || !ok) return;
@@ -1048,8 +1095,11 @@ export function Workspace({ me: person, signedOut }) {
   useEffect(() => {
     load();
     const move = () => { setOffer(previous => previous === "ready" ? "open" : previous); setGuide(false);setRoute(readHash()); setChatOpen(false); setChosen(null); if (!location.hash.startsWith("#new")) setUpdate(null); if (location.hash !== "#add") setAdding(null); };
+    // Forwarding happens in WhatsApp, so Home looks for new messages when the owner comes back.
+    const back = () => me.whatsapp && document.visibilityState === "visible" && readHash()[0] === "home" && load();
     addEventListener("hashchange", move);
-    return () => removeEventListener("hashchange", move);
+    document.addEventListener("visibilitychange", back);
+    return () => { removeEventListener("hashchange", move); document.removeEventListener("visibilitychange", back); };
   }, []);
   const place = route.slice(0, 2).join("/");
   const first = useRef(true);
@@ -1088,10 +1138,16 @@ export function Workspace({ me: person, signedOut }) {
     setQuestion(text);
     setChatOpen(true);
   }
-  function startUpdate(text, speaker) {
-    setUpdate({ text, speaker });
+  function startUpdate(text, speaker, inboxId) {
+    setUpdate({ text, speaker, inboxId });
     setChatOpen(false);
     go("#new");
+  }
+  function openForwarded({ id, text, found }) {
+    const start = readForwardedAdd(text, found?.promises);
+    if (start) setAdding({ start, text, inboxId: id });
+    else setUpdate({ text, speaker: "customer", found, inboxId: id });
+    go(start ? "#add" : "#new");
   }
   // Opens the Add form when the message asks for a new customer or deal. Nothing is saved until the owner checks it.
   function startAdd(text) {
@@ -1118,7 +1174,7 @@ export function Workspace({ me: person, signedOut }) {
   // The first business page stands alone. Orma’s own screens come after it.
   const settingUp = name==="business" && firstVisit.current;
   const mood=voice.phase==="Listening"?"listening":voice.phase||pending?"thinking":voice.speaking?"speaking":/saved|done/i.test(message)?"saved":chatOpen && conversation.at(-1)?.summary.endsWith("?")?"curious":"idle";
-  return <Live.Provider value={{ me, saved, changed, dictate, askOrma, startUpdate, startAdd, language, setLanguage, voice,setGuide,previewDate,setPreviewDate,finishSetup,plan,countPlan,first:firstVisit.current }}>
+  return <Live.Provider value={{ me, saved, changed, dictate, askOrma, startUpdate, startAdd, openForwarded, language, setLanguage, voice,setGuide,previewDate,setPreviewDate,finishSetup,plan,countPlan,first:firstVisit.current }}>
     {!settingUp && <aside className="live-sidebar" data-mood={mood}><span className="brand"><Elephant/>Orma</span><p>{me.email}</p>
       <nav aria-label="Main navigation">{navigation.map(([key, label, Icon]) => {
         const selected = key === name || (key==="account" && ["business","memory"].includes(name)) || (key === "customers" && ["customer","add"].includes(name));

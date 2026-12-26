@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { createHmac } from 'node:crypto';
 import test from 'node:test';
-import { extractIncomingMessages, formatAddReply, formatWhatsAppReply, verifyWebhookQuery, verifyWebhookSignature } from '../src/whatsapp.js';
-import { readAddRequest } from '../frontend/promise-draft.js';
+import { extractIncomingMessages, formatAddReply, formatWhatsAppReply, readLinkCode, verifyWebhookQuery, verifyWebhookSignature } from '../src/whatsapp.js';
+import { readAddRequest, readForwardedAdd } from '../frontend/promise-draft.js';
 
 test('verifies Meta webhook GET handshake and rejects wrong token', () => {
   assert.equal(verifyWebhookQuery('hub.mode=subscribe&hub.verify_token=secret123&hub.challenge=98765', 'secret123'), '98765');
@@ -52,11 +52,20 @@ test('a request, an unclear date and a question are all shown in the reply', () 
   assert.match(reply, /You: Send the quote \(Mon,? 28 Dec, they asked for this\)/);
   assert.match(reply, /Meera: Let you know \(next week, not certain\)/);
   assert.match(reply, /They asked: Is delivery free\?/);
-  assert.match(reply, /Nothing is saved yet[^]*https:\/\/orma\.example\/#new$/);
+  assert.match(reply, /Nothing is saved yet[^]*https:\/\/orma\.example\/#home$/);
+  assert.match(formatWhatsAppReply({ promises: [], details: [], updates: [{ text: 'Send the design', result: 'kept' }, { text: 'Pay', result: 'moved', dueDate: '2026-12-29' }] }, { appUrl }), /Found 2 updates:\n• Update: Send the design \(done\)\n• Update: Pay \(moved to Tue,? 29 Dec\)/);
+  assert.match(formatWhatsAppReply(null, { appUrl }), /^Got it\.\nNothing is saved yet/);
   assert.match(formatWhatsAppReply({ promises: [], details: [] }, { appUrl }), /did not spot/);
 });
 
 test('a message that adds a customer or deal is answered as one', () => {
-  assert.match(formatAddReply(readAddRequest('Add a new customer Rohan from Lotus Cafe'), { appUrl }), /^New customer: Rohan, Lotus Cafe\n[^]*Nothing is saved yet[^]*#add$/);
-  assert.match(formatAddReply(readAddRequest('New deal with Meera for a kitchen'), { appUrl }), /^New deal with Meera \(Kitchen\)\n[^]*#add\/deal$/);
+  assert.match(formatAddReply(readAddRequest('Add a new customer Rohan from Lotus Cafe'), { appUrl }), /^New customer: Rohan, Lotus Cafe\n[^]*Nothing is saved yet[^]*#home$/);
+  assert.match(formatAddReply(readAddRequest('New deal with Meera for a kitchen'), { appUrl }), /^New deal with Meera \(Kitchen\)\n[^]*#home$/);
+  assert.equal(readForwardedAdd('Please create new customer Rohan, he wants a kitchen', []).name, 'Rohan');
+  assert.equal(readForwardedAdd('Please create new customer Rohan, he will pay on Friday', [{}]), null);
+});
+
+test('only a whole message with a six-digit code connects a number', () => {
+  assert.equal(readLinkCode(' link 482913 '), '482913');
+  for (const text of ['LINK 48291', 'Please LINK 482913', '482913', 'LINK 4829134']) assert.equal(readLinkCode(text), null, text);
 });

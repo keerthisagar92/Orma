@@ -145,6 +145,9 @@ const addRequests = [
 ].map(pattern => new RegExp(pattern, "iu"));
 const bareRequests = [`^new\\s+(?:customer|client)(?:\\s*:)?\\s+${who}${company}$`, `^${deal.replace("(?:new\\s+)?", "new\\s+")}`].map(pattern => new RegExp(pattern, "iu"));
 
+// A message forwarded on WhatsApp: “Create a new customer Rohan, he wants a kitchen” has no promise in it, but its first part still adds someone.
+export const readForwardedAdd = (text, promises) => readAddRequest(text) ?? (promises?.length === 0 ? readAddRequest(text.split(/[,.;\n]/)[0]) : null);
+
 export function readAddRequest(text) {
   const words = text.trim().replace(/[.!?]+$/, "").replace(/\s+/g, " ");
   if (/\b(?:will|shall|promised|agreed|going to)\b|['’]ll\b|\p{L}{3}[.!?] /iu.test(words) || words.length > 160) return null;

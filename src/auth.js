@@ -78,7 +78,7 @@ export function createAuth(pool, { clientId, clientSecret, baseUrl, maxPeople })
       const token = readCookies(request).orma_session;
       if (!token) return null;
       return (await pool.query(
-        `SELECT u.id, u.email, u.welcomed_at IS NOT NULL AS welcomed, u.daily_email, u.agreed_at IS NOT NULL AND u.notice_version = $2 AS agreed
+        `SELECT u.id, u.email, u.welcomed_at IS NOT NULL AS welcomed, u.daily_email, u.wa_number, u.agreed_at IS NOT NULL AND u.notice_version = $2 AS agreed
          FROM orma_sessions s JOIN orma_users u ON u.id = s.user_id
          WHERE s.token_hash = $1 AND s.expires_at > now()`, [hash(token), noticeVersion])).rows[0] ?? null;
     },

@@ -22,6 +22,9 @@ export function verifyWebhookSignature(rawBody, signatureHeader, appSecret) {
   return safeEqual(signatureHeader, expected);
 }
 
+// “LINK 482913”, sent once to connect the owner's number.
+export const readLinkCode = text => text.match(/^\s*link\s+(\d{6})\s*$/i)?.[1] ?? null;
+
 export function extractIncomingMessages(payload) {
   const out = [];
   for (const entry of payload?.entry ?? []) {
@@ -43,6 +46,7 @@ export function extractIncomingMessages(payload) {
 const shortDate = iso => new Date(`${iso}T12:00:00Z`).toLocaleDateString('en-GB', { timeZone: 'UTC', weekday: 'short', day: 'numeric', month: 'short' });
 
 const link = (appUrl, page) => `${appUrl.replace(/\/$/, '')}/#${page}`;
+const waiting = appUrl => ['Nothing is saved yet. It is waiting on your Orma Home page:', link(appUrl, 'home')];
 const heard = '_(Heard from your voice note)_';
 const nameOf = ({ person, company }) => person ?? company ?? null;
 
@@ -52,19 +56,23 @@ export function formatAddReply({ deal, name, company, title }, { appUrl, transcr
   return [
     ...(transcribed ? [heard] : []),
     `New ${deal ? 'deal' : 'customer'}${who ? `${deal ? ' with' : ':'} ${who}` : ''}${title ? ` (${title})` : ''}`,
-    '', 'Nothing is saved yet. Add it in Orma:', link(appUrl, deal ? 'add/deal' : 'add'),
+    '', ...waiting(appUrl),
   ].join('\n');
 }
 
-// read: a checked reader result, the same one Home shows for review.
-export function formatWhatsAppReply({ promises, details }, { appUrl, transcribed = false }) {
+const newsWords = { kept: 'done', closed: 'no longer needed' };
+
+// read: a checked reader result, the same one Home shows for review, or null when it could not be read now.
+export function formatWhatsAppReply(read, { appUrl, transcribed = false }) {
+  if (!read) return [...(transcribed ? [heard] : []), 'Got it.', ...waiting(appUrl)].join('\n');
+  const { promises, details, updates = [] } = read;
   const questions = details.filter(detail => detail.kind === 'question');
   const lines = transcribed ? [heard] : [];
-  if (!promises.length && !questions.length) {
-    return [...lines, 'Orma did not spot a promise, request or question in that message.', 'Try a message with what needs to be done and when, or check it in Orma:', link(appUrl, 'new')].join('\n');
+  if (!promises.length && !questions.length && !updates.length) {
+    return [...lines, 'Orma did not spot a promise, request or question in that message.', 'It is waiting on your Orma Home page if you want to add something by hand:', link(appUrl, 'home')].join('\n');
   }
   const names = [...new Set([...promises, ...questions].map(nameOf).filter(Boolean))];
-  const found = [[promises.length, 'promise'], [questions.length, 'question']].filter(([count]) => count).map(([count, word]) => `${count} ${word}${count === 1 ? '' : 's'}`);
+  const found = [[promises.length, 'promise'], [questions.length, 'question'], [updates.length, 'update']].filter(([count]) => count).map(([count, word]) => `${count} ${word}${count === 1 ? '' : 's'}`);
   lines.push(`Found ${found.join(' and ')}${names.length === 1 ? ` for ${names[0]}` : ''}:`);
   for (const item of promises.slice(0, 6)) {
     const who = item.owed_by === 'owner' ? 'You' : item.owed_by === 'customer' ? nameOf(item) ?? 'Customer' : 'Check who';
@@ -73,5 +81,6 @@ export function formatWhatsAppReply({ promises, details }, { appUrl, transcribed
     lines.push(`• ${who}: ${item.text.trim().replace(/[.]$/, '')} (${extras})`);
   }
   for (const item of questions.slice(0, 6)) lines.push(`• They asked: ${item.text.trim()}`);
-  return [...lines, '', 'Nothing is saved yet. Review and save in Orma:', link(appUrl, 'new')].join('\n');
+  for (const item of updates.slice(0, 6)) lines.push(`• Update: ${item.text} (${item.result === 'moved' ? `moved to ${shortDate(item.dueDate)}` : newsWords[item.result] ?? item.result})`);
+  return [...lines, '', ...waiting(appUrl)].join('\n');
 }
