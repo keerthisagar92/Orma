@@ -6,7 +6,7 @@ import React, { useContext, useEffect, useRef, useState } from "react";
 import { motion, MotionConfig } from "motion/react";
 import { ChevronDown, ArrowLeft, ArrowRight, BookOpen, Brain, Check, ChevronRight, Eye, House, MessageCircle, Mic, Plus, Send, UserRound, Users } from "lucide-react";
 import { BusinessDetails } from "./business.jsx";
-import { App, Brief, Composer, Elephant, firstExample, Feedback, GuideDialog, OrmaChat, Site, TestDate, Week } from "./app.jsx";
+import { App, Brief, Composer, Elephant, Feedback, GuideDialog, OrmaChat, Site, TestDate, Week } from "./app.jsx";
 import { matchCustomers } from "../src/deals.js";
 import { call, chatSubject, clock, day, dealTitle, groupByCustomer, isoDay, isDoubtful, isOpen, livePriorities, messageWords, nameOf, planUse, reviewScore, shortDay, when } from "./live.mjs";
 import { industries } from "./industries.mjs";
@@ -289,7 +289,7 @@ function Home() {
       </header>
     <div className="home-actions">
     {fresh ? <section className="first-note"><h2>What did you last agree with a customer?</h2>
-      {box({ placeholder: me.voice ? "Type, speak or paste a chat…" : "Type or paste a chat…", example: firstExample })}
+      {box({ placeholder: me.voice ? "Type, speak or paste a chat…" : "Type or paste a chat…" })}
       <div className="actions"><button type="button" className="outline" onClick={() => go("#add")}>Add a customer<Plus/></button>
         <button type="button" className="plain" onClick={() => go("#new")}>See an example</button></div>
     </section> : <>{box()}<Brief rows={rows} open={id => go(`#customer/${id}`)} done={row => markDone(row.promiseId, row.action).then(changed, problem => changed(problem.message))}/></>}

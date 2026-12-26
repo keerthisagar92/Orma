@@ -6,19 +6,16 @@ import { Minus, BookOpen, ArrowRight, ArrowLeft, Mic, Check, ChevronRight, Send,
 import {suggestQuestions} from "./ask.mjs";
 // The live site fills this in. Without it, everything here is the made-up demo.
 export const Site=React.createContext(null);
-export const firstExample="Meera will send the measurements on Friday";
 // Only for saving updates. Questions are asked in the chat.
-export function Composer({dictate,submit,recording=false,placeholder="Type, speak or paste an update…",example}) {
-  const input=React.useRef(null);
+export function Composer({dictate,submit,recording=false,placeholder="Type, speak or paste an update…"}) {
   const [text,setText]=state("");
   const value=text.trim();
   return <form className="composer" onSubmit={e=>{e.preventDefault();if(value&&!recording){submit(value);setText("")}}}>
     <div className="compose-line">
-      <input ref={input} aria-label="Your update" readOnly={recording} placeholder={placeholder} value={text} onChange={e=>setText(e.target.value)}/>
+      <input aria-label="Your update" readOnly={recording} placeholder={placeholder} value={text} onChange={e=>setText(e.target.value)}/>
       {dictate && <button type="button" title="Dictate" aria-label="Dictate" onClick={()=>dictate(words=>setText([value,words].filter(Boolean).join(" ")))}><Mic/></button>}
       {value && !recording && <button type="submit" className="primary" aria-label="Review update" title="Review update"><ArrowRight/></button>}
     </div>
-    {example && !value && <button type="button" className="plain" onClick={()=>{setText(example);input.current.focus()}}>Try: “{example}”</button>}
   </form>
 }
 export function TestDate({today, baseline, change, live=false, sample=false}) {
