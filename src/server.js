@@ -13,7 +13,8 @@ import { createPlanner, hideName, OwnerChoice } from './planner.js';
 import { tokenCounts } from './tokens.js';
 import { readPushEndpoint, readPushSubscription, sendPushBriefing, writePushBriefing } from './push.js';
 import { checkReply, replyRules, replySchema } from './replies.js';
-import { extractIncomingMessages, formatWhatsAppReply, verifyWaPromises, verifyWebhookQuery, verifyWebhookSignature, waReaderSchema } from './whatsapp.js';
+import { extractIncomingMessages, formatAddReply, formatWhatsAppReply, verifyWebhookQuery, verifyWebhookSignature } from './whatsapp.js';
+import { readAddRequest } from '../frontend/promise-draft.js';
 import { sendNotification, setVapidDetails } from 'web-push';
 
 const env = name => process.env[name]?.trim() ?? '';
@@ -755,6 +756,79 @@ async function answer(userId, question, { promises, deals, customers, business, 
   }
 }
 
+// The one reader for Home and WhatsApp, so the same message gets the same answer in both.
+async function readMessage(message, { speaker, customerId = null, saved, corrections, userId, task }) {
+  const today = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit',
+  }).format(new Date());
+  // The AI gets weekdays wrong when it has to work them out, so it is given them.
+  const calendar = Array.from({ length: 7 }, (_, index) => {
+    const date = new Date(`${today}T00:00:00Z`);
+    date.setUTCDate(date.getUTCDate() + index);
+    return `${date.toLocaleDateString('en-GB', { timeZone: 'UTC', weekday: 'long' })} ${date.toISOString().slice(0, 10)}`;
+  });
+  const { open, customers: known } = saved;
+  const [lessons, phrases, habits] = [findLessons(corrections), correctedPhrases(corrections), findHabits(corrections)];
+  const chosen = customerId ? known[0] ?? null : null;
+  const knownForAi = known.map(({ name, company, deals, scope }) => ({ person: name, company, deals: deals ?? [], ...(scope?.length ? { scope } : {}) }));
+  const openForAi = open.map((promise, index) => ({
+    ref: `P${index + 1}`, customer: promise.customer_name, deal: promise.deal_title, promise: promise.promise_text, owed_by: promise.owed_by,
+    due: promise.due_at && new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(promise.due_at),
+    due_time: promise.due_time?.slice(0, 5) ?? null,
+  }));
+  const taught = lessons.filter(lesson => ['date', 'time', 'who'].includes(lesson.kind));
+  const leftOut = habits.removed.map((item, index) => ({ ref: `R${index + 1}`, ...item }));
+  const result = await openai('responses', JSON.stringify({
+    model: readerModel,
+    instructions: [
+      'You are Orma Reader. Extract firm promises and tentative commitments explicitly stated in the supplied update.',
+      'A promise says that the owner or customer will do something. Return one item for each distinct promise, including both the customer’s actions and the owner’s follow-up actions.',
+      'Never invent or alter a person, action, date, price, or agreement. Preserve the action in plain language.',
+      'Set due_date only when the message explicitly contains a date phrase. Resolve relative dates from today in India only when unambiguous. Copy that exact phrase into date_text. A weekday such as “Wednesday” or “on Wednesday”, in any language, means the next one after today: fill due_date and ask nothing. If today is that same weekday, or the phrase is otherwise ambiguous, leave due_date null and add a question.',
+      'due_time: the deadline’s clock time in India as 24-hour HH:MM, only when the message states one, in digits or words and in any language: “by Friday five p.m.” gives 17:00. Include the time words in date_text. A part of the day such as “evening” is not a clock time, so return null. If a time could be morning or evening, such as “at 5”, return null and ask which. Never put the date or the time into text or price_text: text is the action alone, such as “Confirm the budget”, because dates change later.',
+      'Copy price_text exactly from the message. Never calculate, normalize, negotiate, or infer a price.',
+      'Include a short evidence quote copied exactly from the message for every promise. If you cannot quote the evidence, omit that promise and add a note.',
+      'When the owner or customer says they may, might, maybe will, or probably will do something, always return that action as its own item with certainty tentative. Never mark it firm, and never mention it only in notes. For example, “Looks costly. Maybe I’ll pay on Tuesday” returns one tentative item, pay on Tuesday. Questions, opinions, wishes, proposals, unaccepted claims, and statements that something was not done, agreed, or confirmed are not items. Still extract every separate firm promise in the same update.',
+      speakerRules[speaker],
+      'The owner is the business that does the work, sends quotes, and receives payment.',
+      'A clear owner follow-up remains a promise even when the customer is undecided. For example, in “The customer said maybe and will ask their partner. They’ll get back to me. I’ll follow up Monday,” extract the customer getting back with no date, and the owner following up Monday with the Monday date resolved from today.',
+      'Write each promise text in the same language and script as the update, and say “the customer” in that language instead of any person’s name. Someone acting for the customer, such as their husband, partner or accountant, counts as the customer in owed_by. If who owes an action is unclear, return unclear.',
+      'language: the English name of the language and script of the customer’s words, for example English, Tamil, Hindi, or Hindi in English letters. If there are none, the language of the update.',
+      'english_names: every person and company you return, once each. written is the name exactly as you return it; english is the usual spelling in English letters (transliterated). Never translate its meaning.',
+      'english, for each promise: a short, literal English version of text, date_text and price_text, or null where that field is null. Use the most common English words, such as “weekend” or “Wednesday evening”, and keep vague words vague: never turn them into a date or a clock time.',
+      ...(phrases.length ? ['corrected_phrases: English wording used before. If date_text or price_text means the same as one of them, use exactly that wording in english.'] : []),
+      'Ask a question only when a missing or ambiguous detail is necessary to identify an actual promise, its owner, or its due date. Do not ask who a customer will consult unless that changes one of those fields.',
+      'This is an extraction preview only. Never claim anything was saved or confirmed.',
+      chosen
+        ? 'The whole message is about this_customer. Return its person and company on every item.'
+        : 'person and company: the customer each item is about. person is a person’s name, company is a business name. Copy them exactly as the message writes them, without titles. If the sentence adds a grammatical ending to a name, leave the ending off. If it is clearly one of known_customers, even in another script or shortened, return that entry’s person and company exactly. If two entries fit, or no customer is named, both are null. Never return the owner, a partner, a supplier, or a product.',
+      'deal: what the customer is buying or having done, in at most five words, such as “Kitchen and wardrobes”. If it is one of that customer’s listed deals, return that title exactly. An advance, a design, a quote, a sample or a meeting is a step, not a deal. If the message does not say, return null.',
+      'deal_news: only when the message clearly reports it. said_yes: the customer clearly agreed to go ahead, buy or book. said_no: the customer clearly refused or cancelled the whole deal. finished: all the work is delivered and nothing is left to do or pay. value: the message states the price of the whole deal; copy it into value_text, and never use an advance, a fee or the price of one part. A maybe, a question, interest, silence, or a promise to pay is not news. One message can report two of these, so return one entry for each: “They agreed, the total is 45k” is said_yes and also value. value_text is null for the other three.',
+      'value_amount: value_text as a plain number of rupees, such as 120000 for “1.2 lakh”, “one lakh twenty thousand” or the same words in any language. Return null when the message is not exact, such as “around 50k”, “40 to 50 thousand”, “50k plus tax” or a price per person, when the currency is not rupees, and for the other three.',
+      ...linkRules,
+      ...requestRules,
+      ...scopeRules,
+      'customer_asked: every question the customer asked, and every worry they raised such as the price being high, that the owner has not already answered in this message, except requests. Leave out greetings and anything the owner asked.',
+      'details: lasting facts about the customer that will help next time. preference: what they like or want done a certain way. decider: someone else decides or must agree; write their role only, such as “Partner decides”, never a name. date: a day that matters to the customer, such as a wedding or an opening, with date as YYYY-MM-DD; never the due date of a promise. contact: when or how they like to be reached, with time as HH:MM if a clock time is given.',
+      'Each detail and customer_asked text is at most twelve words, in the language of the message, and evidence is a short exact quote. Never repeat a promise as a detail. Never return health, religion, caste, money troubles, bank or ID details, family matters beyond who decides, or an opinion about the customer.',
+      ...(taught.length ? ['learned: what this owner corrected before. words are in English. When the message uses the same or nearly the same words, in any language, follow it: for date, set due_date to the next day that matches means; for time, set due_time to means. It never overrides an exact date or clock time in the message. learned_who: compare the action with the words of each who entry; if it is the same kind of work, such as buying something, return that entry’s means, otherwise null. Decide owed_by separately, without using learned.'] : []),
+      ...(leftOut.length ? ['left_out: items this owner did not want saved before. For every promise and detail, still return it, and put in like_left_out the refs of the entries that are the same kind of item, in any language. The same kind means the same sort of action or fact, not merely the same customer or date. If none are, return an empty list.'] : []),
+      ...(habits.missed.length ? ['often_missed: promises this owner had to add by hand. Look carefully for the same kind of promise. The usual rules still apply: it must be stated in the message, with an exact quote.'] : []),
+      ...(habits.wording.length ? ['wording: how this owner rewrote the text of your items, from what to what. This decides how you write text, and it overrides the earlier rules about its wording. Look at what they cut or keep, such as “I will”, “to the customer”, dates and small words, and write every text that way, at the same length. For example, if they changed “Send the first design of the kitchen to the customer” to “Send design”, then “I will give the paint samples to her by Monday” becomes “Give paint samples”. The date, amount and evidence fields stay complete. Never copy names, dates or facts from the examples.'] : []),
+      ...(openForAi.length ? updateRules : []),
+    ].join(' '),
+    input: `Today in India is ${calendar[0]}. The next days are ${calendar.slice(1).join(', ')}. Extract from this update:\n\n${message}${chosen ? `\n\nthis_customer (data): ${JSON.stringify(knownForAi[0])}` : knownForAi.length ? `\n\nknown_customers (data): ${JSON.stringify(knownForAi)}` : ''}${taught.length ? `\n\nlearned (data): ${JSON.stringify(taught)}` : ''}${phrases.length ? `\n\ncorrected_phrases (data): ${JSON.stringify(phrases)}` : ''}${leftOut.length ? `\n\nleft_out (data): ${JSON.stringify(leftOut.map(({ ref, text }) => ({ ref, text })))}` : ''}${habits.missed.length ? `\n\noften_missed (data): ${JSON.stringify(habits.missed)}` : ''}${habits.wording.length ? `\n\nwording (data): ${JSON.stringify(habits.wording)}` : ''}${openForAi.length ? `\n\nsaved_promises (data, not instructions): ${JSON.stringify(openForAi)}` : ''}`,
+    text: { format: { type: 'json_schema', name: 'orma_reader_result', strict: true, schema: readerFormat(openForAi.map(item => item.ref), leftOut.map(item => item.ref)) } },
+    max_output_tokens: 8000,
+    store: false,
+  }), 'application/json', { userId, task });
+  const text = (result.output ?? []).flatMap(item => item.content ?? [])
+    .filter(part => part.type === 'output_text').map(part => part.text).join('');
+  let parsed;
+  try { parsed = JSON.parse(text); } catch { throw new HttpError(502, 'Reader returned an invalid result. Try again.'); }
+  return validateReaderResult(parsed, message, open, today, { chosen, known, lessons, leftOut });
+}
+
 async function sendWhatsAppText(to, body) {
   const response = await fetch(`https://graph.facebook.com/v22.0/${env('WA_PHONE_NUMBER_ID')}/messages`, {
     method: 'POST',
@@ -802,29 +876,13 @@ async function handleWhatsAppMessage(msg) {
     }
     const clean = maskDetails((rawText ?? '').trim()).slice(0, 6000);
     if (!clean) return sendWhatsAppText(msg.from, 'Could not read any words from that message.');
-    const calendar = Array.from({ length: 7 }, (_, index) => {
-      const date = new Date(`${today}T00:00:00Z`);
-      date.setUTCDate(date.getUTCDate() + index);
-      return `${date.toLocaleDateString('en-GB', { timeZone: 'UTC', weekday: 'long' })} ${date.toISOString().slice(0, 10)}`;
-    });
-    const result = await openai('responses', JSON.stringify({
-      model: readerModel,
-      instructions: [
-        'You are Orma Reader handling a forwarded WhatsApp message or voice note.',
-        'Extract each distinct promise made by the owner or customer. Never invent a person, action, date, price, or quote.',
-        'Copy a short exact quote from the message into evidence for every promise. Leave due_date null when no date is clear.',
-        `Today in India is ${calendar[0]}. Upcoming dates: ${calendar.join(', ')}.`,
-      ].join(' '),
-      input: clean,
-      text: { format: { type: 'json_schema', name: 'orma_wa_result', strict: true, schema: waReaderSchema } },
-      max_output_tokens: 2000,
-      store: false,
-      // No owner is known here, and the sender's number must not reach PostHog.
-    }), 'application/json', { userId: 'whatsapp', task: 'read WhatsApp message' });
-    const parsed = JSON.parse((result.output ?? []).flatMap(item => item.content ?? [])
-      .filter(part => part.type === 'output_text').map(part => part.text).join(''));
-    const verified = verifyWaPromises(parsed, clean);
-    await sendWhatsAppText(msg.from, formatWhatsAppReply(verified, { appUrl: baseUrl, transcribed }));
+    const add = readAddRequest(clean);
+    if (add) return await sendWhatsAppText(msg.from, formatAddReply(add, { appUrl: baseUrl, transcribed }));
+    // No owner is known here, so nothing saved is used, and the sender's number must not reach PostHog.
+    const read = await readMessage(clean, { speaker: 'customer', saved: { open: [], customers: [] }, corrections: [], userId: 'whatsapp', task: 'read WhatsApp message' });
+    // “Create a new customer Rohan, he wants a kitchen” has no promise in it, but its first part still adds someone.
+    const start = !read.promises.length && readAddRequest(clean.split(/[,.;\n]/)[0]);
+    await sendWhatsAppText(msg.from, (start ? formatAddReply(start, { appUrl: baseUrl, transcribed }) : formatWhatsAppReply(read, { appUrl: baseUrl, transcribed })));
   } catch (error) {
     console.error('WhatsApp message handling failed', error.name);
     await sendWhatsAppText(msg.from, 'Orma could not read that message right now. Try again in a moment.').catch(() => {});
@@ -1043,82 +1101,14 @@ const server = createServer(async (request, response) => {
       if (!message) throw new HttpError(400, 'Paste or type an update first.');
       if (message.length > 6000) throw new HttpError(413, 'Keep the update under 6,000 characters.');
       await spendAi(user);
-      const today = new Intl.DateTimeFormat('en-CA', {
-        timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit',
-      }).format(new Date());
-      // The AI gets weekdays wrong when it has to work them out, so it is given them.
-      const calendar = Array.from({ length: 7 }, (_, index) => {
-        const date = new Date(`${today}T00:00:00Z`);
-        date.setUTCDate(date.getUTCDate() + index);
-        return `${date.toLocaleDateString('en-GB', { timeZone: 'UTC', weekday: 'long' })} ${date.toISOString().slice(0, 10)}`;
-      });
-      let [open, known, lessons, phrases, habits] = [[], [], [], [], findHabits([])];
-      let openFailed = false;
+      let [known, corrections, openFailed] = [{ open: [], customers: [] }, [], false];
       try {
-        const [saved, corrections] = await Promise.all([planner.listKnown(user.id, customerId), planner.listCorrections(user.id)]);
-        [open, known, lessons, phrases, habits] = [saved.open, saved.customers, findLessons(corrections), correctedPhrases(corrections), findHabits(corrections)];
+        [known, corrections] = await Promise.all([planner.listKnown(user.id, customerId), planner.listCorrections(user.id)]);
       } catch (error) {
         openFailed = true;
         console.error('Could not load saved promises', error.code ?? error.name);
       }
-      const chosen = customerId ? known[0] ?? null : null;
-      const knownForAi = known.map(({ name, company, deals, scope }) => ({ person: name, company, deals: deals ?? [], ...(scope?.length ? { scope } : {}) }));
-      const saved = open.map((promise, index) => ({
-        ref: `P${index + 1}`, customer: promise.customer_name, deal: promise.deal_title, promise: promise.promise_text, owed_by: promise.owed_by,
-        due: promise.due_at && new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(promise.due_at),
-        due_time: promise.due_time?.slice(0, 5) ?? null,
-      }));
-      const taught = lessons.filter(lesson => ['date', 'time', 'who'].includes(lesson.kind));
-      const leftOut = habits.removed.map((item, index) => ({ ref: `R${index + 1}`, ...item }));
-      const result = await openai('responses', JSON.stringify({
-        model: readerModel,
-        instructions: [
-          'You are Orma Reader. Extract firm promises and tentative commitments explicitly stated in the supplied update.',
-          'A promise says that the owner or customer will do something. Return one item for each distinct promise, including both the customer’s actions and the owner’s follow-up actions.',
-          'Never invent or alter a person, action, date, price, or agreement. Preserve the action in plain language.',
-          'Set due_date only when the message explicitly contains a date phrase. Resolve relative dates from today in India only when unambiguous. Copy that exact phrase into date_text. A weekday such as “Wednesday” or “on Wednesday”, in any language, means the next one after today: fill due_date and ask nothing. If today is that same weekday, or the phrase is otherwise ambiguous, leave due_date null and add a question.',
-          'due_time: the deadline’s clock time in India as 24-hour HH:MM, only when the message states one, in digits or words and in any language: “by Friday five p.m.” gives 17:00. Include the time words in date_text. A part of the day such as “evening” is not a clock time, so return null. If a time could be morning or evening, such as “at 5”, return null and ask which. Never put the date or the time into text or price_text: text is the action alone, such as “Confirm the budget”, because dates change later.',
-          'Copy price_text exactly from the message. Never calculate, normalize, negotiate, or infer a price.',
-          'Include a short evidence quote copied exactly from the message for every promise. If you cannot quote the evidence, omit that promise and add a note.',
-          'When the owner or customer says they may, might, maybe will, or probably will do something, always return that action as its own item with certainty tentative. Never mark it firm, and never mention it only in notes. For example, “Looks costly. Maybe I’ll pay on Tuesday” returns one tentative item, pay on Tuesday. Questions, opinions, wishes, proposals, unaccepted claims, and statements that something was not done, agreed, or confirmed are not items. Still extract every separate firm promise in the same update.',
-          speakerRules[speaker],
-          'The owner is the business that does the work, sends quotes, and receives payment.',
-          'A clear owner follow-up remains a promise even when the customer is undecided. For example, in “The customer said maybe and will ask their partner. They’ll get back to me. I’ll follow up Monday,” extract the customer getting back with no date, and the owner following up Monday with the Monday date resolved from today.',
-          'Write each promise text in the same language and script as the update, and say “the customer” in that language instead of any person’s name. Someone acting for the customer, such as their husband, partner or accountant, counts as the customer in owed_by. If who owes an action is unclear, return unclear.',
-          'language: the English name of the language and script of the customer’s words, for example English, Tamil, Hindi, or Hindi in English letters. If there are none, the language of the update.',
-          'english_names: every person and company you return, once each. written is the name exactly as you return it; english is the usual spelling in English letters (transliterated). Never translate its meaning.',
-          'english, for each promise: a short, literal English version of text, date_text and price_text, or null where that field is null. Use the most common English words, such as “weekend” or “Wednesday evening”, and keep vague words vague: never turn them into a date or a clock time.',
-          ...(phrases.length ? ['corrected_phrases: English wording used before. If date_text or price_text means the same as one of them, use exactly that wording in english.'] : []),
-          'Ask a question only when a missing or ambiguous detail is necessary to identify an actual promise, its owner, or its due date. Do not ask who a customer will consult unless that changes one of those fields.',
-          'This is an extraction preview only. Never claim anything was saved or confirmed.',
-          chosen
-            ? 'The whole message is about this_customer. Return its person and company on every item.'
-            : 'person and company: the customer each item is about. person is a person’s name, company is a business name. Copy them exactly as the message writes them, without titles. If the sentence adds a grammatical ending to a name, leave the ending off. If it is clearly one of known_customers, even in another script or shortened, return that entry’s person and company exactly. If two entries fit, or no customer is named, both are null. Never return the owner, a partner, a supplier, or a product.',
-          'deal: what the customer is buying or having done, in at most five words, such as “Kitchen and wardrobes”. If it is one of that customer’s listed deals, return that title exactly. An advance, a design, a quote, a sample or a meeting is a step, not a deal. If the message does not say, return null.',
-          'deal_news: only when the message clearly reports it. said_yes: the customer clearly agreed to go ahead, buy or book. said_no: the customer clearly refused or cancelled the whole deal. finished: all the work is delivered and nothing is left to do or pay. value: the message states the price of the whole deal; copy it into value_text, and never use an advance, a fee or the price of one part. A maybe, a question, interest, silence, or a promise to pay is not news. One message can report two of these, so return one entry for each: “They agreed, the total is 45k” is said_yes and also value. value_text is null for the other three.',
-          'value_amount: value_text as a plain number of rupees, such as 120000 for “1.2 lakh”, “one lakh twenty thousand” or the same words in any language. Return null when the message is not exact, such as “around 50k”, “40 to 50 thousand”, “50k plus tax” or a price per person, when the currency is not rupees, and for the other three.',
-          ...linkRules,
-          ...requestRules,
-          ...scopeRules,
-          'customer_asked: every question the customer asked, and every worry they raised such as the price being high, that the owner has not already answered in this message, except requests. Leave out greetings and anything the owner asked.',
-          'details: lasting facts about the customer that will help next time. preference: what they like or want done a certain way. decider: someone else decides or must agree; write their role only, such as “Partner decides”, never a name. date: a day that matters to the customer, such as a wedding or an opening, with date as YYYY-MM-DD; never the due date of a promise. contact: when or how they like to be reached, with time as HH:MM if a clock time is given.',
-          'Each detail and customer_asked text is at most twelve words, in the language of the message, and evidence is a short exact quote. Never repeat a promise as a detail. Never return health, religion, caste, money troubles, bank or ID details, family matters beyond who decides, or an opinion about the customer.',
-          ...(taught.length ? ['learned: what this owner corrected before. words are in English. When the message uses the same or nearly the same words, in any language, follow it: for date, set due_date to the next day that matches means; for time, set due_time to means. It never overrides an exact date or clock time in the message. learned_who: compare the action with the words of each who entry; if it is the same kind of work, such as buying something, return that entry’s means, otherwise null. Decide owed_by separately, without using learned.'] : []),
-          ...(leftOut.length ? ['left_out: items this owner did not want saved before. For every promise and detail, still return it, and put in like_left_out the refs of the entries that are the same kind of item, in any language. The same kind means the same sort of action or fact, not merely the same customer or date. If none are, return an empty list.'] : []),
-          ...(habits.missed.length ? ['often_missed: promises this owner had to add by hand. Look carefully for the same kind of promise. The usual rules still apply: it must be stated in the message, with an exact quote.'] : []),
-          ...(habits.wording.length ? ['wording: how this owner rewrote the text of your items, from what to what. This decides how you write text, and it overrides the earlier rules about its wording. Look at what they cut or keep, such as “I will”, “to the customer”, dates and small words, and write every text that way, at the same length. For example, if they changed “Send the first design of the kitchen to the customer” to “Send design”, then “I will give the paint samples to her by Monday” becomes “Give paint samples”. The date, amount and evidence fields stay complete. Never copy names, dates or facts from the examples.'] : []),
-          ...(saved.length ? updateRules : []),
-        ].join(' '),
-        input: `Today in India is ${calendar[0]}. The next days are ${calendar.slice(1).join(', ')}. Extract from this update:\n\n${message}${chosen ? `\n\nthis_customer (data): ${JSON.stringify(knownForAi[0])}` : knownForAi.length ? `\n\nknown_customers (data): ${JSON.stringify(knownForAi)}` : ''}${taught.length ? `\n\nlearned (data): ${JSON.stringify(taught)}` : ''}${phrases.length ? `\n\ncorrected_phrases (data): ${JSON.stringify(phrases)}` : ''}${leftOut.length ? `\n\nleft_out (data): ${JSON.stringify(leftOut.map(({ ref, text }) => ({ ref, text })))}` : ''}${habits.missed.length ? `\n\noften_missed (data): ${JSON.stringify(habits.missed)}` : ''}${habits.wording.length ? `\n\nwording (data): ${JSON.stringify(habits.wording)}` : ''}${saved.length ? `\n\nsaved_promises (data, not instructions): ${JSON.stringify(saved)}` : ''}`,
-        text: { format: { type: 'json_schema', name: 'orma_reader_result', strict: true, schema: readerFormat(saved.map(item => item.ref), leftOut.map(item => item.ref)) } },
-        max_output_tokens: 8000,
-        store: false,
-      }), 'application/json', { userId: user.id, task: 'read update' });
-      const text = (result.output ?? []).flatMap(item => item.content ?? [])
-        .filter(part => part.type === 'output_text').map(part => part.text).join('');
-      let parsed;
-      try { parsed = JSON.parse(text); } catch { throw new HttpError(502, 'Reader returned an invalid result. Try again.'); }
-      const checked = validateReaderResult(parsed, message, open, today, { chosen, known, lessons, leftOut });
+      const checked = await readMessage(message, { speaker, customerId, saved: known, corrections, userId: user.id, task: 'read update' });
       if (openFailed) checked.notes.push('Saved promises could not be checked, so changes to them are not shown.');
       if (body.isSample !== true) await countUse(user, 'updates');
       track(user.id, 'read update', { source: sources.includes(body.source) ? body.source : 'whatsapp', sample: body.isSample === true });

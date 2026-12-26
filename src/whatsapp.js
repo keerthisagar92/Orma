@@ -40,73 +40,38 @@ export function extractIncomingMessages(payload) {
   return out;
 }
 
-export const waReaderSchema = {
-  type: 'object',
-  additionalProperties: false,
-  required: ['person', 'promises'],
-  properties: {
-    person: { type: ['string', 'null'] },
-    promises: {
-      type: 'array',
-      items: {
-        type: 'object',
-        additionalProperties: false,
-        required: ['text', 'owed_by', 'due_date', 'price_text', 'evidence'],
-        properties: {
-          text: { type: 'string' },
-          owed_by: { type: 'string', enum: ['owner', 'customer', 'unclear'] },
-          due_date: { type: ['string', 'null'] },
-          price_text: { type: ['string', 'null'] },
-          evidence: { type: 'string' },
-        },
-      },
-    },
-  },
-};
-
-const norm = text => String(text ?? '').normalize('NFKC')
-  .replace(/[’‘]/g, "'").replace(/[“”]/g, '"').replace(/[–—]/g, '-')
-  .replace(/\s+/g, ' ').trim().toLocaleLowerCase();
-
-// Drops any promise whose evidence quote is not actually in the message.
-export function verifyWaPromises(parsed, sourceText) {
-  const hay = norm(sourceText);
-  const promises = (Array.isArray(parsed?.promises) ? parsed.promises : []).filter(item => {
-    const quote = norm(item?.evidence);
-    return item?.text?.trim() && quote && hay.includes(quote);
-  }).map(item => ({
-    text: item.text.trim().slice(0, 200),
-    owed_by: ['owner', 'customer', 'unclear'].includes(item.owed_by) ? item.owed_by : 'unclear',
-    due_date: /^\d{4}-\d{2}-\d{2}$/.test(item.due_date ?? '') ? item.due_date : null,
-    price_text: item.price_text?.trim().slice(0, 40) || null,
-    evidence: item.evidence.trim().slice(0, 160),
-  }));
-  const person = typeof parsed?.person === 'string' && parsed.person.trim() && hay.includes(norm(parsed.person))
-    ? parsed.person.trim().slice(0, 60)
-    : null;
-  return { person, promises };
-}
-
 const shortDate = iso => new Date(`${iso}T12:00:00Z`).toLocaleDateString('en-GB', { timeZone: 'UTC', weekday: 'short', day: 'numeric', month: 'short' });
 
-export function formatWhatsAppReply({ person, promises }, { appUrl, transcribed = false } = {}) {
-  const lines = [];
-  if (transcribed) lines.push('_(Heard from your voice note)_');
-  if (!promises.length) {
-    lines.push('Orma did not spot a clear promise in that message.');
-    lines.push('Try forwarding a message with what needs to be done and when, or check it in Orma:');
-    lines.push(`${appUrl.replace(/\/$/, '')}/#new`);
-    return lines.join('\n');
+const link = (appUrl, page) => `${appUrl.replace(/\/$/, '')}/#${page}`;
+const heard = '_(Heard from your voice note)_';
+const nameOf = ({ person, company }) => person ?? company ?? null;
+
+// add: what readAddRequest found, such as “Add a new customer Rohan from Lotus Cafe”.
+export function formatAddReply({ deal, name, company, title }, { appUrl, transcribed = false }) {
+  const who = [name, company].filter(Boolean).join(', ');
+  return [
+    ...(transcribed ? [heard] : []),
+    `New ${deal ? 'deal' : 'customer'}${who ? `${deal ? ' with' : ':'} ${who}` : ''}${title ? ` (${title})` : ''}`,
+    '', 'Nothing is saved yet. Add it in Orma:', link(appUrl, deal ? 'add/deal' : 'add'),
+  ].join('\n');
+}
+
+// read: a checked reader result, the same one Home shows for review.
+export function formatWhatsAppReply({ promises, details }, { appUrl, transcribed = false }) {
+  const questions = details.filter(detail => detail.kind === 'question');
+  const lines = transcribed ? [heard] : [];
+  if (!promises.length && !questions.length) {
+    return [...lines, 'Orma did not spot a promise, request or question in that message.', 'Try a message with what needs to be done and when, or check it in Orma:', link(appUrl, 'new')].join('\n');
   }
-  const heading = person ? `Found ${promises.length} ${promises.length === 1 ? 'promise' : 'promises'} for ${person}:` : `Found ${promises.length} ${promises.length === 1 ? 'promise' : 'promises'}:`;
-  lines.push(heading);
+  const names = [...new Set([...promises, ...questions].map(nameOf).filter(Boolean))];
+  const found = [[promises.length, 'promise'], [questions.length, 'question']].filter(([count]) => count).map(([count, word]) => `${count} ${word}${count === 1 ? '' : 's'}`);
+  lines.push(`Found ${found.join(' and ')}${names.length === 1 ? ` for ${names[0]}` : ''}:`);
   for (const item of promises.slice(0, 6)) {
-    const who = item.owed_by === 'owner' ? 'You' : item.owed_by === 'customer' ? (person ?? 'Customer') : 'Check who';
-    const extras = [item.due_date ? shortDate(item.due_date) : 'no date', item.price_text].filter(Boolean).join(', ');
-    lines.push(`• ${who}: ${item.text} (${extras})`);
+    const who = item.owed_by === 'owner' ? 'You' : item.owed_by === 'customer' ? nameOf(item) ?? 'Customer' : 'Check who';
+    // The words are shown when the date is not clear, such as “next week”.
+    const extras = [item.due_date ? shortDate(item.due_date) : item.date_text ?? 'no date', item.price_text, item.request && 'they asked for this', item.certainty === 'tentative' && 'not certain'].filter(Boolean).join(', ');
+    lines.push(`• ${who}: ${item.text.trim().replace(/[.]$/, '')} (${extras})`);
   }
-  lines.push('');
-  lines.push('Nothing is saved yet. Review and save in Orma:');
-  lines.push(`${appUrl.replace(/\/$/, '')}/#new`);
-  return lines.join('\n');
+  for (const item of questions.slice(0, 6)) lines.push(`• They asked: ${item.text.trim()}`);
+  return [...lines, '', 'Nothing is saved yet. Review and save in Orma:', link(appUrl, 'new')].join('\n');
 }

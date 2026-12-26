@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { createHmac } from 'node:crypto';
 import test from 'node:test';
-import { extractIncomingMessages, formatWhatsAppReply, verifyWaPromises, verifyWebhookQuery, verifyWebhookSignature } from '../src/whatsapp.js';
+import { extractIncomingMessages, formatAddReply, formatWhatsAppReply, verifyWebhookQuery, verifyWebhookSignature } from '../src/whatsapp.js';
+import { readAddRequest } from '../frontend/promise-draft.js';
 
 test('verifies Meta webhook GET handshake and rejects wrong token', () => {
   assert.equal(verifyWebhookQuery('hub.mode=subscribe&hub.verify_token=secret123&hub.challenge=98765', 'secret123'), '98765');
@@ -39,20 +40,23 @@ test('extracts text and audio messages and ignores status receipts', () => {
   ]);
 });
 
-test('keeps only quoted promises and formats WhatsApp reply safely', () => {
-  const source = 'Spoke to Meera. I will send the design Friday. She will send measurements tomorrow.';
-  const verified = verifyWaPromises({
-    person: 'Meera',
-    promises: [
-      { text: 'Send the design', owed_by: 'owner', due_date: '2026-12-27', price_text: null, evidence: 'I will send the design Friday' },
-      { text: 'Fake promise', owed_by: 'owner', due_date: null, price_text: null, evidence: 'not in message' },
-    ],
-  }, source);
-  assert.equal(verified.person, 'Meera');
-  assert.equal(verified.promises.length, 1);
-  const reply = formatWhatsAppReply(verified, { appUrl: 'https://orma.example/' });
-  assert.match(reply, /Found 1 promise for Meera:/);
-  assert.match(reply, /You: Send the design/);
-  assert.match(reply, /Nothing is saved yet/);
-  assert.match(reply, /https:\/\/orma\.example\/#new/);
+const promise = more => ({ text: 'Send the quote', owed_by: 'owner', person: 'Meera', company: null, due_date: '2026-12-28', date_text: 'by Monday', price_text: null, certainty: 'firm', ...more });
+const appUrl = 'https://orma.example/';
+
+test('a request, an unclear date and a question are all shown in the reply', () => {
+  const reply = formatWhatsAppReply({
+    promises: [promise({ request: true }), promise({ owed_by: 'customer', text: 'Let you know.', due_date: null, date_text: 'next week', certainty: 'tentative' })],
+    details: [{ kind: 'question', text: 'Is delivery free?', person: null, company: null }, { kind: 'preference', text: 'Likes matte' }],
+  }, { appUrl });
+  assert.match(reply, /Found 2 promises and 1 question for Meera:/);
+  assert.match(reply, /You: Send the quote \(Mon,? 28 Dec, they asked for this\)/);
+  assert.match(reply, /Meera: Let you know \(next week, not certain\)/);
+  assert.match(reply, /They asked: Is delivery free\?/);
+  assert.match(reply, /Nothing is saved yet[^]*https:\/\/orma\.example\/#new$/);
+  assert.match(formatWhatsAppReply({ promises: [], details: [] }, { appUrl }), /did not spot/);
+});
+
+test('a message that adds a customer or deal is answered as one', () => {
+  assert.match(formatAddReply(readAddRequest('Add a new customer Rohan from Lotus Cafe'), { appUrl }), /^New customer: Rohan, Lotus Cafe\n[^]*Nothing is saved yet[^]*#add$/);
+  assert.match(formatAddReply(readAddRequest('New deal with Meera for a kitchen'), { appUrl }), /^New deal with Meera \(Kitchen\)\n[^]*#add\/deal$/);
 });
